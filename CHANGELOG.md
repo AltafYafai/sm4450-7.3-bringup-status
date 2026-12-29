@@ -4,13 +4,20 @@ All notable commits, CI builds, and hardware verification milestones for Xiaomi 
 
 ---
 
-## `2026-12-29` — `ci-151` / `60cbac5` + `a12f052` + `d6f2273` + `033ad5a` — HW VERIFIED NON-HANGING (`CS:0`)
+## `2026-12-29` — `aa9c211` (Modules, CI Dispatched)
+- Fixed swapped `timeout_us` and `sleep_before_read` arguments in **all 6** `read_poll_timeout()` calls in `msm/sde/` (`sde_hw_reg_dma_v1.c:1414`, `sde_hw_pingpong.c:258`, `sde_hw_lm.c:269`, `sde_hw_vbif.c:204`, `sde_hw_intf.c:676`, `sde_hw_intf.c:829`), which caused infinite polling (`timeout_us = 0`).
+- Added `pr_emerg` timeout diagnostics in `sde_hw_reg_dma_v1.c` and `dsi_ctrl.c`, plus `commit:kick_*` breadcrumbs in `sde_encoder.c` (`CS:80..87`).
+- Status: pushed and `phase61` CI dispatched; **NOT YET HW-VERIFIED**.
+
+## `2026-12-29` — `ci-151` / `60cbac5` + `a12f052` + `d6f2273` + `033ad5a` — HW VERIFIED (PLL Locked, Kickoff Stalled)
 - Fixed `dispcc` DT clock order (`iface` before `sleep_clk`) and added missing `dsi0_phy_pll_out_byteclk` (index 4) and `dsi0_phy_pll_out_dsiclk` (index 5) matching Linux `7.3.5` `dispcc-sm4450.c`.
 - Propagated `phy_config_cb()` / `phy_pll_toggle_cb()` errors in `dsi_clk_manager.c`, guarded zero-div in `dsi_pll_5nm.c`, added `CS:36..42` probes and `pr_emerg` error logs.
 - **Hardware results (`msm_drm.ko` `4211376` B, `INS:0`):**
-  - **`CS:28`, `CS:10`, `CS:11`, `CS:12`, `CS:13`, `CS:14`, `CS:15`, and `CS:0` ALL SURVIVED 15s.**
-  - `CS:14` / `CS:15` showed `dsi_display_enable()` completing in ~3.1–3.2s per call with empty filtered `DMESG` on `CS:15`.
-  - `CS:14` and `CS:0` showed `fts_ts` logging `read chip id 3 times fail` after `xiaomi_panel_notify(UNBLANK)` — to investigate alongside visual screen confirmation on `CS:0`.
+  - **`CS:28`, `CS:10`, `CS:11`, `CS:12`, `CS:13`, `CS:14`, `CS:15`, and `CS:0` ALL SURVIVED 15s** (screen dark).
+  - `clk_summary` verified live DSI PLL & clocks: `pclk0=112.5 MHz`, `byte0=84.375 MHz`, `byte_intf=42.1875 MHz`.
+  - `ktd3136` verified live on I2C (`0x00=0x18`, `0x0a=0x00` no fault; direct reg writes `0x04=0x07, 0x05=0xff` still dark under PWM mode `0x06=0x1b` without scanout).
+  - `CS:87` stuck forever at `commit:enter_enc_kickoff` (`msm_drm` IRQ `156 = 0`, `dsi_ctrl` IRQ `157 = 0`), blocking `enable_timing(1)` and `allow_bl_update`.
+  - `fts_ts` reads boot ID `0x87 0x20` (`boot recovery pass`), blocked only by missing `focaltech_ts_fw_.bin` / `avc: denied { firmware_load }` in recovery.
 
 ## `2026-12-29` — `ci-150` / `16697ef` (Modules) — HW VERIFIED PARTIAL
 - Added `dsi_err_irq_en` module param (default `false`) in `dsi_ctrl.c`; `dsi_ctrl_toggle_error_interrupt_status()` keeps `DSI_ERROR` (`BIT(25)`) masked unless opted in and `irq_stat_mask != 0`.
