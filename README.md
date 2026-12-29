@@ -1,6 +1,6 @@
 # Xiaomi SM4450 (`sky` / `ravelin` / `parrot`) — Android 18 Linux `7.3.5` Bring-Up Status
 
-Last updated: `2026-12-29T12:18Z`
+Last updated: `2026-12-29T17:56Z`
 
 Public status tracker, verification checklist, and changelog for bringing up **Android 18** on **Linux `7.3.5`** for **Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, model `23076RN4BI`)**.
 
@@ -19,18 +19,19 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 | Device | Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, `23076RN4BI`) |
 | Target OS / Kernel | Android 18 / Linux `7.3.5` (`7.3.5-4k-g96d4cfa6cf98`) |
 | Active Target | Display commit path (`dsi_display_prepare()`), lockscreen, and basic functionality |
-| Last HW-Verified Build | **`ci-146`** (modules `65e451d`, kernel `96d4cfa6c`) — `CS:9` survived 15s; `CS:10` hung |
-| Dispatched Next Build | Modules **`afdcee1`** (`IRQF_NO_AUTOEN` fix + `CS:20..29` bisect in `dsi_display_prepare()`) — awaiting build & hardware test |
+| Last HW-Verified Build | **`ci-149`** (modules `0b11d5e`, kernel `96d4cfa6c`) — `CS:30`, `CS:31`, `CS:34` survived 15s; `CS:10` hung |
+| Dispatched Next Build | Modules **`16697ef`** (gate `DSI_ERROR` IRQ via `dsi_err_irq_en=0`, mask `DSI_ERR_INT_MASK0`, guard disabled `sde_irq`) — awaiting build & hardware test |
 | Flashing Target | Slot `_b` only (`boot_b`, `vendor_boot_b`, `dtbo_b`, `vendor_dlkm_b`) |
 
 ### Immediate Blocker
 
-- **Stage reached:** Atomic commit through **`dsi_display_set_mode()` (`CS:9`)** is now **VERIFIED** on hardware (`ci-146`, surviving the full 15-second poll).
-- **Current hang:** **`CS:10`** hangs inside **`dsi_display_prepare()`** before `ocp2131_enable()`. (`CS:13`, `CS:14`, `CS:15`, and `CS:0` also hang in the same path.)
-- **Active fix / bisect (`afdcee1`):**
-  1. `_dsi_ctrl_setup_isr()` (`dsi_ctrl.c`): switched `devm_request_threaded_irq()` to use `IRQF_NO_AUTOEN` and removed the racy `disable_irq_nosync()` call before `DSI_CORE_CLK` is enabled.
-  2. Added `drm_commit_stage=20..29` (`stop20_pre_isr` .. `stop29_pre_panel_pwr`), `prep_*` breadcrumbs, and `skip_unprep` guards in `dsi_display.c`, `dsi_panel.c`, `dsi_drm.c`, and `msm_atomic.c`.
-- **Note:** No claim is made that `afdcee1` alone fixes display; hardware testing of `CS:10` and `CS:20..29` will confirm whether `IRQF_NO_AUTOEN` resolves the hang or pinpoint the exact failing step.
+- **Stage reached:** Atomic commit through **`dsi_display_prepare()` -> `dsi_ctrl_host_init()` up to `enable_status_interrupts(0x0)` (`CS:34`)** is now **VERIFIED** on hardware (`ci-149`, surviving the full 15-second poll).
+- **Exact hang isolated:** **`dsi_ctrl_toggle_error_interrupt_status(dsi_ctrl, true)`** (`CS:34` survived 15s; `CS:10` hung immediately after `T0:ok(...)`; earlier `ci-147` `CS:26` stuck at `prep_ctrl_init`).
+- **Dispatched fix (`16697ef`):**
+  1. Keep `DSI_ERROR` (`BIT(25)`) masked unless `dsi_err_irq_en=1` (default `0`) and `irq_stat_mask != 0`; write `DSI_ERR_INT_MASK0 = 0xFFFFFFFF` when `errors == 0`, in storm breakers, and before `disable_irq_nosync()`.
+  2. Guard `sde_irq()` so an asserted `hwirq` absent from `enabled_mask` logs and returns `IRQ_NONE` instead of livelocking on `IRQ_HANDLED`.
+  3. Add `CS:35` register snapshot (`ic/m/f/c/t/p/a/s`) and NULL-guard `dsi_display_post_enable()`.
+- **Note:** No claim is made that `16697ef` alone finishes display; hardware testing of `CS:10` (and `CS:11..15` -> `CS:0` if `CS:10` clears) will confirm.
 
 ---
 
@@ -97,7 +98,8 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 - [x] Atomic commit `CS:8` (pre `dsi_display_set_mode`) survived (`ci-142`)
 - [x] Atomic commit `CS:9` (post `dsi_display_set_mode`, pre `dsi_display_prepare`) survived 15s (`ci-146`, previously hung 3/3 times)
 - [x] `dsi_bind_diag` preservation across follow-up `ms=0` commits (`65e451d`, `ci-146`)
-- [ ] **`CS:10` / `dsi_display_prepare()` before `ocp2131_enable()`** — **IN PROGRESS** (`afdcee1`: `IRQF_NO_AUTOEN` fix + `CS:20..29` bisect dispatched, not yet HW-verified)
+- [x] Atomic commit `CS:24` (through `dsi_display_phy_enable()`), `CS:30`, `CS:31`, and `CS:34` (through `enable_status_interrupts(0x0)` inside `dsi_ctrl_host_init()`) survived 15s (`ci-147` / `ci-149`)
+- [ ] **`CS:10` / `dsi_ctrl_toggle_error_interrupt_status(true)`** — **IN PROGRESS** (`16697ef`: gated via `dsi_err_irq_en=0`, `DSI_ERR_INT_MASK0 = 0xFFFFFFFF`, `sde_irq` disabled-`hwirq` guard; dispatched, not yet HW-verified)
 - [ ] `CS:11` — `ocp2131_enable()` (bias regulators / SPMI GPIOs `enp`/`enn`) (NOT TESTED)
 - [ ] `CS:12` — `ktd3136_reg_init(false)` (backlight IC init) (NOT TESTED)
 - [ ] `CS:13` — `dsi_panel_reset()` / `DSI_CMD_SET_PRE_ON` (BLOCKED by `CS:10`)
@@ -136,7 +138,7 @@ See [DISPLAY_BISECT.md](DISPLAY_BISECT.md) for the complete stage table, DT fact
 | Status Tracker | `AltafYafai/sm4450-7.3-bringup-status` | Public | `main` | this repo |
 | CI Builder | `AltafYafai/Action-SM4450-Kernel-Builder-7.3` | Public | `main` | `125c695` |
 | Kernel Tree | `AltafYafai/android_kernel_xiaomi_sm4450_7.3` | Private | `bringup/android18-7.3` | `96d4cfa6c` |
-| OOT Modules | `AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3` | Private | `bringup/android18-7.3` | `afdcee1` (dispatched; `ci-146` built `65e451d`) |
+| OOT Modules | `AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3` | Private | `bringup/android18-7.3` | `16697ef` (dispatched; `ci-149` built `0b11d5e`) |
 | Devicetrees | `AltafYafai/android_kernel_xiaomi_sm4450-devicetrees_7.3` | Private | `bringup/android18-7.3` | `1949216b5` |
 
 ---

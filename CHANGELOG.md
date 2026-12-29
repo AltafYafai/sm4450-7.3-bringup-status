@@ -4,10 +4,28 @@ All notable commits, CI builds, and hardware verification milestones for Xiaomi 
 
 ---
 
-## `2026-12-29` — `afdcee1` (Modules, CI Dispatched)
+## `2026-12-29` — `16697ef` (Modules, CI Dispatched)
+- Added `dsi_err_irq_en` module param (default `false`) in `dsi_ctrl.c`; `dsi_ctrl_toggle_error_interrupt_status()` keeps `DSI_ERROR` (`BIT(25)`) masked unless opted in and `irq_stat_mask != 0`.
+- Masked `DSI_ERR_INT_MASK0 = 0xFFFFFFFF` when `errors == 0` (`dsi_ctrl_hw_cmn.c`), in storm breakers, and before `disable_irq_nosync()`; gated `dsi_ctrl_mask_error_status_interrupts()` re-enable behind `dsi_err_irq_en`; added `CS:35` register snapshot (`ic/m/f/c/t/p/a/s`).
+- Guarded `sde_irq()` to log and return `IRQ_NONE` if an asserted `hwirq` is absent from `enabled_mask`; guarded `dsi_display_post_enable()` against NULL `panel`/`cur_mode`.
+- Status: pushed and `phase61` CI dispatched; **NOT YET HW-VERIFIED**.
+
+## `2026-12-29` — `ci-149` / `0b11d5e` (includes `f3a9985`) — HW VERIFIED PARTIAL
+- `f3a9985`: ordered `DSI_ERR_INT_MASK0` + `wmb()` before `DSI_INT_CTRL` `BIT(25)`, added error-IRQ/ISR storm breakers, and added `drm_commit_stage=30..35` inside `dsi_ctrl_host_init()`.
+- `0b11d5e`: 7 proactive fixes across `ocp2131_bias.c`, `ktd3136_bl.c`, `dsi_panel.c`, `dsi_display.c`, `dsi_ctrl.c`, and `FT8720`.
+- (`ci-148` was `f3a9985`-only and skipped.)
+- **Hardware results:**
+  - `CS:30`, `CS:31`, `CS:34` **ALL SURVIVED** all 15s (`stop30_pre_host_setup`, `stop31_pre_vid_setup`, `stop34_pre_eint`).
+  - `CS:10` **HUNG** right after `T0:ok(...)` — isolated to `dsi_ctrl_toggle_error_interrupt_status(dsi_ctrl, true)`.
+  - `oot_display_errors.txt` = 0 B, `oot_kgsl_errors.txt` = 0 B, single `vermagic` across 108 `.ko`.
+
+## `2026-12-29` — `ci-147` / `afdcee1` (Modules) — HW VERIFIED PARTIAL
 - Fixed unclocked-IRQ race in `_dsi_ctrl_setup_isr()` (`dsi_ctrl.c`): pass `IRQF_NO_AUTOEN` to `devm_request_threaded_irq()` and drop `disable_irq_nosync()`.
 - Added `drm_commit_stage=20..29` (`stop20_pre_isr` .. `stop29_pre_panel_pwr`), `prep_*` breadcrumbs, and `skip_unprep` guards across `dsi_display.c`, `dsi_panel.c`, `dsi_drm.c`, and `msm_atomic.c`.
-- Status: pushed and `phase61` CI dispatched; **NOT YET HW-VERIFIED**.
+- **Hardware results:**
+  - `CS:24` **SURVIVED** all 15s (`commit:stop24_pre_ctrl_init`).
+  - `CS:26` **STUCK** at `commit:prep_ctrl_init` (never reached `prep_host_en`).
+  - `CS:10` and `CS:28` **HUNG**.
 
 ## `2026-12-29` — `ci-146` / `65e451d` (Modules) — HW VERIFIED PARTIAL
 - Guarded `!panel->cur_mode->priv_info` in `dsi_panel_tx_cmd_set()`, `panel->panel_initialized` in `dsi_panel_pre_disable()`/`dsi_panel_disable()`, and `touch_priximity_enable` access.
