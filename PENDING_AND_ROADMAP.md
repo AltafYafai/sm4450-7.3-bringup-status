@@ -39,13 +39,27 @@ Last updated: `2026-12-29T12:18Z`
 
 ## Phase C — Connectivity & Media
 
-1. [ ] Wi-Fi
-2. [ ] Bluetooth
-3. [ ] Video encode / decode
-4. [ ] Sensors (accelerometer, gyroscope, proximity, ambient light)
-5. [ ] Audio (speaker, earpiece, microphone, wired / BT audio)
+1. [ ] Wi-Fi — reference: `sky-linux` working `ath10k_snoc` (`WCN3988` via `qcom,wcn3990-wifi`, DTS + firmware layout)
+2. [ ] Bluetooth — reference: `sky-linux` `qcom,wcn3950-bt` (`hci_qca` patches `0003`, `0004`, `0016`)
+3. [ ] Video encode / decode — reference: `sky-linux` SM4450 Venus Gen2 H.264 & VP9 decode patches (`0018..0032`)
+4. [ ] Sensors (accelerometer, magnetometer, ambient light, proximity; note: `sky` has **no gyroscope** per vendor SSC registry) — reference: `sky-linux` M15 FastRPC/SSC discovery (`BMA4xy`, `QMC630x`, `BU27030`)
+5. [ ] Audio (speaker, earpiece, microphone, wired / BT audio) — reference: `sky-linux` `WCD9370` + `AW87389` SoundWire/ASoC/q6prm/q6apm patches (`0005..0014`)
 6. [ ] RIL / cellular / modem
 7. [ ] Camera
+
+---
+
+## External Reference (`sky-linux`, Mainline `7.3.0-sky`)
+
+Public reference: [sky-linux](https://github.com/orange200213/sky-linux) (mainline Linux `7.3.0-sky` + Debian 13 on the Japanese `sky` unit, `m19-36-02-0a` panel, `NT36672C` touch, `aw37503` bias — different stack/variant from our Android 18 OOT `msm_drm.ko` + `m19_42_03_0b` + `FT8720` + `ocp2131`, so use as hardware/SoC reference, not a drop-in patch set).
+
+Items worth cross-checking during Phase A / B:
+- [ ] Add `ramoops@97700000` DT node (`reg = <0x0 0x97700000 0x0 0x200000>`, `record-size = 0x20000`, `console-size = 0x100000`, `pmsg-size = 0x40000`, `no-map`) — `CONFIG_PSTORE_RAM=y` is already enabled in our bring-up config (captures panics/sysrq via raw deflate `.enc.z`, not silent hangs).
+- [ ] Check SM4450 TZ/XPU-protected TLMM GPIOs (`0001-pinctrl-msm-tolerate-tz-protected-gpios.patch`) if `CS:10..12` hits a protected pin; our `pinctrl-msm.c` still exposes plain `msm_gpio_get_direction`.
+- [ ] Check DSC output buffer max address once `CS:0` lights up: `sky-linux` proves SM4450 has a **600-byte** DSC rate buffer (`max_addr=299` for 2 slices, `0003-dpu-dsc-sm4450-output-buffer-size.patch`), while our OOT `sde_hw_catalog.c` sets `has_reduced_ob_max = true` for `IS_RAVELIN_TARGET` (yielding `599` when `SDE_DSC_NATIVE_422_EN` is unset).
+- [ ] Cross-check `dispcc-sm4450.c` against ROCKNIX `0011` (`disp_cc_mdss_mdp_clk_src` ops), `0012` (`dispcc` quiesce splash + DSI RCG parent enable), and `0019` (stop boot scanout) if `CS:21` or `CS:26` hangs.
+- [ ] Cross-check `sky-linux` `docs/m6-power.md` (`ADSP` + `QRTR` + `pd-mapper` + `pmic-glink` + `qcom-battmgr`) when bringing up Phase B battery/charging.
+- [ ] Backup architectural option only: `sky-linux` proves mainline `dpu1` + `dsi` works at `1080x2460@90` on `sky` if OOT `msm_drm.ko` ever becomes untenable.
 
 ---
 

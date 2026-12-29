@@ -102,3 +102,10 @@ Static audit checks verified clean:
 - `ocp2131_bias.c` calls `gpio_set_value()` instead of `gpio_set_value_cansleep()` on SPMI GPIOs and does not call `gpio_direction_output()` in `ocp2131_parse_dt()`.
 - `dsi_host_alloc_cmd_tx_buffer()` checks `== NULL` instead of `IS_ERR_OR_NULL`.
 - Earlier `msm_drm.ko` `pr_emerg` lines missing from some `dmesg` captures remain unexplained; worked around via `dsi_bind_diag` `commit:stop` preservation.
+- Mainline `sky-linux` cross-checks (different variant/stack — Japanese `sky`, `m19-36-02-0a`, mainline `dpu1`/`dsi`):
+  - **DSC rate buffer:** `sky-linux` `0003-dpu-dsc-sm4450-output-buffer-size.patch` proves SM4450 has a **600-byte** DSC output buffer (`max_addr=299` for 2 slices, vs `1199`). Our OOT `sde_hw_catalog.c` sets `has_reduced_ob_max = true` for `IS_RAVELIN_TARGET`, which gives `599` in `sde_hw_dsc_1_2.c` when `SDE_DSC_NATIVE_422_EN` is unset — watch for slice-boundary banding at `x = 540` once `CS:0` lights up.
+  - **Live-confirmed DSI/panel rails:** `vdda-supply = vreg_l16b_1p2` (`dsi_ctrl`), `vdds-supply = vreg_l5b_0p88` (`dsi_phy`), and `vreg_panel_1p8` (`gpio97`, `regulator-always-on`).
+  - **TZ/XPU-protected TLMM GPIOs:** `0001-pinctrl-msm-tolerate-tz-protected-gpios.patch` flags synchronous external aborts on protected SM4450 TLMM pages during plain reads / `get_direction`; our `pinctrl-msm.c` still exposes plain `msm_gpio_get_direction`.
+  - **`dispcc` / splash:** compare our `dispcc-sm4450.c` (`clk_rcg2_shared_ops` on `disp_cc_mdss_mdp_clk_src`) against ROCKNIX `0011` (`mdp_clk_src` ops), `0012` (`dispcc` quiesce splash + DSI RCG parent enable), and `0019` (stop boot scanout) if `CS:21` or `CS:26` hangs.
+  - **`ramoops@97700000`:** `sky` supports 2 MiB `ramoops` at `0x97700000` (not yet added to our DT; `CONFIG_PSTORE_RAM=y` is already enabled).
+  - **PHY timing offsets:** vendor vs runtime PHY timing registers mapped at `0xae94400 + 0xb4..0xe8`.
