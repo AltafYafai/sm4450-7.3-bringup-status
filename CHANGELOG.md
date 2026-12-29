@@ -4,10 +4,20 @@ All notable commits, CI builds, and hardware verification milestones for Xiaomi 
 
 ---
 
-## `2026-12-29` — `aa9c211` (Modules, CI Dispatched)
+## `2026-12-29` — `bb292ac` (Modules, CI Dispatched)
+- Added full raw `dsi_ctrl` + `disp_cc_base` + `cmd_buffer_iova` register snapshot on the first 3 `cmd_dma_done` timeouts (`dsi_ctrl.c`), plus one-shot `cmd_dma_done OK` log and `tx_cmd_buf` `aspace`/`iova` log (`dsi_display.c`).
+- Added `dsi_cmd_fifo` module param (default `false`) to force `DSI_CTRL_CMD_FIFO_STORE` for small commands (`msg->tx_len + 7 <= 64`), deferring `reset_cmd_fifo()` until after `cmd_dma_done` so the TPG FIFO is not wiped mid-TX.
+- Status: pushed and `phase61` CI dispatched; **NOT YET HW-VERIFIED**.
+
+## `2026-12-29` — `ci-152` / `aa9c211` (Modules) — HW VERIFIED (Kickoff Unblocked, `cmd_dma_done` Isolated)
 - Fixed swapped `timeout_us` and `sleep_before_read` arguments in **all 6** `read_poll_timeout()` calls in `msm/sde/` (`sde_hw_reg_dma_v1.c:1414`, `sde_hw_pingpong.c:258`, `sde_hw_lm.c:269`, `sde_hw_vbif.c:204`, `sde_hw_intf.c:676`, `sde_hw_intf.c:829`), which caused infinite polling (`timeout_us = 0`).
 - Added `pr_emerg` timeout diagnostics in `sde_hw_reg_dma_v1.c` and `dsi_ctrl.c`, plus `commit:kick_*` breadcrumbs in `sde_encoder.c` (`CS:80..87`).
-- Status: pushed and `phase61` CI dispatched; **NOT YET HW-VERIFIED**.
+- **Hardware results (`msm_drm.ko` `4212424` B, `INS:0`, screen remained dark):**
+  - `sde_encoder_kickoff()` unblocked: `msm_drm` IRQ `156` (`GICv3 115`) fired at **~90 Hz** (`1177 -> 9884 -> 11107`, stopping at blank `t=190.77s`).
+  - `sde_connector_helper_bridge_enable()` ran and wrote `ktd3136` `0x04=0x05 0x05=0xca` (exact `bl_mapping_table_ktd3136_b[547] = 1621`); `6_bl_live.txt` wrote `0x04=0x07 0x05=0xff` live (`0x0a=0x00`), zeroed on blank.
+  - `dri/0/state` confirmed `plane-0` attached to `recovery`'s `1080x2460` `XB24` framebuffer (`fb=44`, `start=0x00100000`).
+  - **Root cause of dark screen:** all 24 panel ON commands (`0x11` and `0x29` included) failed with **`dsi_ctrl: cmd_dma_done timeout status=0x0 irq=157 mask=0x401`** (`DSI_INT_CTRL & BIT(0) == 0`, `dsi_ctrl` IRQ `157 = 0`).
+  - Logged on blank (`t=190.77s`): `enc35 intf1 failure waiting for disable: -110`.
 
 ## `2026-12-29` — `ci-151` / `60cbac5` + `a12f052` + `d6f2273` + `033ad5a` — HW VERIFIED (PLL Locked, Kickoff Stalled)
 - Fixed `dispcc` DT clock order (`iface` before `sleep_clk`) and added missing `dsi0_phy_pll_out_byteclk` (index 4) and `dsi0_phy_pll_out_dsiclk` (index 5) matching Linux `7.3.5` `dispcc-sm4450.c`.

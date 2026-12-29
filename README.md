@@ -1,6 +1,6 @@
 # Xiaomi SM4450 (`sky` / `ravelin` / `parrot`) — Android 18 Linux `7.3.5` Bring-Up Status
 
-Last updated: `2026-12-29T19:24Z`
+Last updated: `2026-12-29T20:00Z`
 
 Public status tracker, verification checklist, and changelog for bringing up **Android 18** on **Linux `7.3.5`** for **Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, model `23076RN4BI`)**.
 
@@ -19,18 +19,21 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 | Device | Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, `23076RN4BI`) |
 | Target OS / Kernel | Android 18 / Linux `7.3.5` (`7.3.5-4k-g96d4cfa6cf98`) |
 | Active Target | Display commit path (`dsi_display_prepare()`), lockscreen, and basic functionality |
-| Last HW-Verified Build | **`ci-151`** (`60cbac5`, `d6f2273`, `033ad5a`) — DSI PLL locked (`pclk0=112.5 MHz`, `byte0=84.375 MHz`); `CS:87` stuck in `commit:enter_enc_kickoff` (`read_poll_timeout` infinite wait) |
-| Immediate Check | Modules **`aa9c211`** (fixed swapped `timeout_us`/`sleep_before_read` in all 6 `read_poll_timeout()` calls in `msm/sde/`) — CI dispatched |
+| Last HW-Verified Build | **`ci-152`** (`aa9c211`) — `read_poll_timeout` fix unblocked kickoff (`IRQ 156` ~90 Hz, `ktd3136` updated to `0x05/0xca`); **isolated dark screen to `dsi_ctrl` `cmd_dma_done` timeout (`status=0x0`, `irq=157`)** on all 24 panel ON commands |
+| Immediate Check | Modules **`bb292ac`** (full `dsi_ctrl` timeout register dump + `dsi_cmd_fifo` test param + `tx_cmd_buf` IOVA log) — CI dispatched |
 | Flashing Target | Slot `_b` only (`boot_b`, `vendor_boot_b`, `dtbo_b`, `vendor_dlkm_b`) |
 
 ### Immediate Status
 
-- **Stage reached:** DSI 5nm PLL is **LOCKED** and clocks are live on hardware (`pclk0 = 112.5 MHz`, `byte0 = 84.375 MHz`, `byte_intf = 42.1875 MHz`, all enabled in `clk_summary`). `card0-DSI-1` is `connected` / `enabled` / `dpms:On`, `ktd3136` responds with `0x00=0x18`, `0x0a=0x00`.
-- **Root cause of dark screen & stuck commit (`ci-151` `CS:87`):**
-  - `d4_cs87.txt` stalled forever at `commit:enter_enc_kickoff` (`msm_drm` IRQ `156 = 0`, `dsi_ctrl` IRQ `157 = 0`), blocking `enable_timing(1)` and `sde_connector_helper_bridge_enable()` (`allow_bl_update` stayed `false`).
-  - **All 6** `read_poll_timeout()` calls in `msm/sde/` (`sde_hw_reg_dma_v1.c:1414`, `sde_hw_pingpong.c:258`, `sde_hw_lm.c:269`, `sde_hw_vbif.c:204`, `sde_hw_intf.c:676`, `sde_hw_intf.c:829`) had `timeout_us` and `sleep_before_read` **swapped**, passing `false` (`0` = never timeout!) for `timeout_us`. `sde_encoder_kickoff()` hung forever inside `sde_hw_reg_dma_flush()` (`last_cmd_v1(..., REG_DMA_WAIT4_COMP)`).
-- **Dispatched fix (`aa9c211`):** Fixed all 6 `read_poll_timeout()` calls (`sleep_us, timeout_us, false`), added `pr_emerg` on `reg_dma` timeout and `dsi_ctrl` `cmd_dma_done` timeout, and added `commit:kick_*` breadcrumbs in `sde_encoder.c`. (`kgsl_regmap.h` audited clean.)
-- **Pending checks after `aa9c211`:** Visual screen output (and DSC slice check at `x = 540`), why `dsi_ctrl` IRQ `157` stayed `0` / `dsi_display_enable()` took ~3.1–3.2s, and `fts_ts` `focaltech_ts_fw_.bin` / `avc: denied { firmware_load }` in recovery.
+- **Stage reached (`ci-152`, `aa9c211`):**
+  - Fixing all 6 swapped `read_poll_timeout()` calls in `msm/sde/` **completely unblocked `sde_encoder_kickoff()`**.
+  - `msm_drm` IRQ `156` (`GICv3 115`) runs at **~90 Hz** (`1177 -> 9884 -> 11107`, matching `1080x2460x90vid`), and `sde_connector_helper_bridge_enable()` ran -> `ktd3136_bl_set_brightness(547)` wrote exact `bl_mapping_table_ktd3136_b[547] = 1621` (`0x04=0x05 0x05=0xca`, then `0x04=0x07 0x05=0xff` live via `6_bl_live.txt`, `0x0a=0x00`).
+  - `plane-0` has `recovery`'s live `1080x2460` `XB24` framebuffer (`fb=44`, `start=0x00100000`).
+- **Root cause of dark screen (`ci-152` `5_cs0_diag.txt`):**
+  - **All 24 panel ON commands (including `0x11` Sleep Out and `0x29` Display On) timed out in LP mode** with **`dsi_ctrl: cmd_dma_done timeout status=0x0 irq=157 mask=0x401`** (`DSI_INT_CTRL & BIT(0) == 0`, `dsi_ctrl` IRQ `157 = 0`).
+  - Because `ktd3136` is in PWM mode (`0x06=0x1b`) and the panel never exited sleep/display-on, backlight stayed dark even at `0x04=0x07 0x05=0xff`.
+  - Also logged at blank (`t=190.77s`): `enc35 intf1 failure waiting for disable: -110` (`ocp2131_disable: entry`, `0x04/0x05` zeroed).
+- **Dispatched diagnostic & test (`bb292ac`):** Dumps full raw `dsi_ctrl` + `disp_cc_base` registers + `cmd_buffer_iova` on the first 3 timeouts, logs `tx_cmd_buf` IOVA/aspace, and adds `dsi_cmd_fifo=1` (`FIFO_STORE` for small commands `<= 57B`, bypassing AXI DMA/SMMU to split SMMU vs PHY/ctrl/clock bugs in one build).
 
 ---
 
@@ -111,9 +114,11 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 - [x] **`CS:0` — Full `kms->funcs->commit` + `wait_for_commit_done`** survived 15s without hang (`ci-151`)
 - [x] **DSI 5nm PLL locked & `dispcc` clocks live on HW** (`ci-151`: `pclk0=112.5 MHz`, `byte0=84.375 MHz`, `byte_intf=42.1875 MHz`)
 - [x] **`ktd3136` backlight IC alive on I2C** (`0x00=0x18`, `0x0a=0x00` no fault; direct reg writes verified)
-- [ ] **`sde_encoder_kickoff()` / `read_poll_timeout()` infinite wait** — **IN PROGRESS** (`aa9c211` fixes swapped `timeout_us`/`sleep_before_read` in all 6 `msm/sde/` calls; CI dispatched)
-- [ ] **Visual screen confirmation on `CS:0`** (recovery UI visible, backlight active, DSC slice-boundary check at `x = 540`) (BLOCKED by `aa9c211` HW test)
-- [ ] Investigate `dsi_display_enable()` ~3.1–3.2s duration and `fts_ts` `get_chip_id` error after panel resume notifier (PENDING)
+- [x] **`sde_encoder_kickoff()` / `read_poll_timeout()` infinite wait fixed** (`aa9c211`, `ci-152` — `msm_drm` IRQ `156` now ticks at ~90 Hz, `plane-0` attached to `recovery` `fb=44` `1080x2460` `XB24`)
+- [x] **`sde_connector_helper_bridge_enable()` & `ktd3136_bl_set_brightness(547)` verified on HW** (`ci-152`: `0x04=0x05 0x05=0xca` = exact table entry `1621`, zeroed on blank; `actual_brightness` reads `0` only because `sde_backlight_device_get_brightness()` returns `0`)
+- [ ] **`dsi_ctrl` `cmd_dma_done` timeout (`status=0x0`, `irq=157`) on all 24 panel ON commands** — **IN PROGRESS** (`bb292ac` adds full `dsi_ctrl` register dump, `tx_cmd_buf` IOVA log, and `dsi_cmd_fifo=1` bypass test; CI dispatched)
+- [ ] **Visual screen confirmation on `CS:0`** (recovery UI visible, backlight active, DSC slice-boundary check at `x = 540`) (BLOCKED by `cmd_dma_done` timeout)
+- [ ] Check `enc35 intf1 failure waiting for disable: -110` on blank (`ci-152`, `t=190.77s`) and `fts_ts` `get_chip_id` error after panel resume notifier (PENDING)
 - [ ] Boot System (slot `_b`) and reach Android 18 lockscreen with working display & touch (PENDING visual check)
 - [ ] Verify dynamic refresh rates (`90 / 60 / 49 / 30 Hz`) and backlight brightness control (PENDING)
 - [ ] Remove temporary `drm_commit_stage` / `drm_diag_stage` / `dsi_bind_diag` debug code (PENDING post-lockscreen)

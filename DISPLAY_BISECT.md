@@ -1,6 +1,6 @@
 # Display Bring-Up & Atomic Commit Bisect (`msm_drm.ko`)
 
-Last updated: `2026-12-29T19:24Z`
+Last updated: `2026-12-29T20:00Z`
 
 This document tracks the exact technical state of the Linux `7.3.5` display bring-up on Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`).
 
@@ -69,11 +69,16 @@ Static audit checks verified clean:
 2. **Module fixes (`60cbac5`):** Propagated `phy_config_cb()` / `phy_pll_toggle_cb()` return codes in `dsi_clk_manager.c`, guarded zero-div in `dsi_pll_5nm.c`, added `CS:36..42` bisect probes and `pr_emerg` error logs.
 3. **Hardware result:** **`CS:28`, `CS:10`, `CS:11`, `CS:12`, `CS:13`, `CS:14`, `CS:15`, and `CS:0` ALL SURVIVED 15s.**
 
-### Remaining Open Checks After `CS:0` (`ci-151` -> `aa9c211`)
-1. **`CS:87` stuck at `commit:enter_enc_kickoff` (`ci-151`):** Fixed in `aa9c211` — all 6 `read_poll_timeout()` calls in `msm/sde/` (`sde_hw_reg_dma_v1.c:1414`, `sde_hw_pingpong.c:258`, `sde_hw_lm.c:269`, `sde_hw_vbif.c:204`, `sde_hw_intf.c:676`, `sde_hw_intf.c:829`) had `timeout_us` and `sleep_before_read` swapped (`false` = `0` = infinite wait!). Added `pr_emerg` timeout logs (`reg_dma`, `dsi_ctrl`) and `commit:kick_*` breadcrumbs.
-2. Confirm visual screen state on `CS:0` once `aa9c211` builds (and DSC slice-boundary check at `x = 540`).
-3. Verify `msm_drm` IRQ `156` and `dsi_ctrl` IRQ `157` fire once `enable_timing(1)` runs (and why `dsi_display_enable()` took ~3.1–3.2s per call).
-4. Note `fts_ts` reads boot ID `0x87 0x20` (`boot recovery pass`), blocked only by missing `focaltech_ts_fw_.bin` / `avc: denied { firmware_load }` in recovery.
+### Remaining Open Checks After `ci-152` (`aa9c211` -> `bb292ac`)
+1. **`sde_encoder_kickoff()` / `read_poll_timeout()` RESOLVED (`ci-152`, `aa9c211`):**
+   - `msm_drm` IRQ `156` (`GICv3 115`) runs at **~90 Hz** (`1177 -> 9884 -> 11107`, stopping cleanly on blank at `t=190.77s`).
+   - `sde_connector_helper_bridge_enable()` ran and wrote `ktd3136` `0x04=0x05 0x05=0xca` (`bl_mapping_table_ktd3136_b[547] = 1621`), and `6_bl_live.txt` wrote `0x04=0x07 0x05=0xff` live (`0x0a=0x00`).
+   - `plane-0` has `recovery`'s `1080x2460` `XB24` framebuffer (`fb=44`, `start=0x00100000`).
+2. **Active blocker — `dsi_ctrl` `cmd_dma_done` timeout (`status=0x0`, `irq=157`, `mask=0x401`):**
+   - All 24 panel ON commands (`0x11` Sleep Out and `0x29` Display On included) timed out in LP mode (`24 * 204ms + 120ms`).
+   - `DSI_INT_CTRL & BIT(0)` was `0` (not merely an IRQ routing miss).
+   - `bb292ac` (dispatched) logs raw `dsi_ctrl` + `disp_cc_base` + `cmd_buffer_iova` on the first 3 timeouts, logs `tx_cmd_buf` IOVA/aspace, and adds `dsi_cmd_fifo=1` (`FIFO_STORE` for small commands `<= 57B`, deferring `reset_cmd_fifo()` until after `cmd_dma_done`) to separate AXI DMA/SMMU from controller/PHY/clock issues in one build.
+3. Also note `[sde error]enc35 intf1 failure waiting for disable: -110` on blank (`t=190.77s`) and `fts_ts` `focaltech_ts_fw_.bin` / `avc: denied { firmware_load }` in recovery.
 
 ---
 
