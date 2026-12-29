@@ -4,11 +4,19 @@ All notable commits, CI builds, and hardware verification milestones for Xiaomi 
 
 ---
 
-## `2026-12-29` — `16697ef` (Modules, CI Dispatched)
+## `2026-12-29` — `ci-151` / `60cbac5` + `a12f052` + `d6f2273` + `033ad5a` — HW VERIFIED NON-HANGING (`CS:0`)
+- Fixed `dispcc` DT clock order (`iface` before `sleep_clk`) and added missing `dsi0_phy_pll_out_byteclk` (index 4) and `dsi0_phy_pll_out_dsiclk` (index 5) matching Linux `7.3.5` `dispcc-sm4450.c`.
+- Propagated `phy_config_cb()` / `phy_pll_toggle_cb()` errors in `dsi_clk_manager.c`, guarded zero-div in `dsi_pll_5nm.c`, added `CS:36..42` probes and `pr_emerg` error logs.
+- **Hardware results (`msm_drm.ko` `4211376` B, `INS:0`):**
+  - **`CS:28`, `CS:10`, `CS:11`, `CS:12`, `CS:13`, `CS:14`, `CS:15`, and `CS:0` ALL SURVIVED 15s.**
+  - `CS:14` / `CS:15` showed `dsi_display_enable()` completing in ~3.1–3.2s per call with empty filtered `DMESG` on `CS:15`.
+  - `CS:14` and `CS:0` showed `fts_ts` logging `read chip id 3 times fail` after `xiaomi_panel_notify(UNBLANK)` — to investigate alongside visual screen confirmation on `CS:0`.
+
+## `2026-12-29` — `ci-150` / `16697ef` (Modules) — HW VERIFIED PARTIAL
 - Added `dsi_err_irq_en` module param (default `false`) in `dsi_ctrl.c`; `dsi_ctrl_toggle_error_interrupt_status()` keeps `DSI_ERROR` (`BIT(25)`) masked unless opted in and `irq_stat_mask != 0`.
 - Masked `DSI_ERR_INT_MASK0 = 0xFFFFFFFF` when `errors == 0` (`dsi_ctrl_hw_cmn.c`), in storm breakers, and before `disable_irq_nosync()`; gated `dsi_ctrl_mask_error_status_interrupts()` re-enable behind `dsi_err_irq_en`; added `CS:35` register snapshot (`ic/m/f/c/t/p/a/s`).
 - Guarded `sde_irq()` to log and return `IRQ_NONE` if an asserted `hwirq` is absent from `enabled_mask`; guarded `dsi_display_post_enable()` against NULL `panel`/`cur_mode`.
-- Status: pushed and `phase61` CI dispatched; **NOT YET HW-VERIFIED**.
+- **Hardware results:** `CS:35` (`ic=0,m=7ffffbff,f=11111010,c=c0f7c3,t=0,p=0,a=0,s=0`), `CS:25`, and `CS:26` **SURVIVED 15s**; `CS:28`, `CS:29`, and `CS:10` **HUNG**, isolating the remaining hang to `CS:26 -> CS:28`.
 
 ## `2026-12-29` — `ci-149` / `0b11d5e` (includes `f3a9985`) — HW VERIFIED PARTIAL
 - `f3a9985`: ordered `DSI_ERR_INT_MASK0` + `wmb()` before `DSI_INT_CTRL` `BIT(25)`, added error-IRQ/ISR storm breakers, and added `drm_commit_stage=30..35` inside `dsi_ctrl_host_init()`.

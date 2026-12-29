@@ -1,6 +1,6 @@
 # Display Bring-Up & Atomic Commit Bisect (`msm_drm.ko`)
 
-Last updated: `2026-12-29T17:56Z`
+Last updated: `2026-12-29T18:55Z`
 
 This document tracks the exact technical state of the Linux `7.3.5` display bring-up on Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`).
 
@@ -36,48 +36,44 @@ Static audit checks verified clean:
 
 | Stage (`drm_commit_stage`) | Meaning | Last Tested Build | Result | Notes |
 | --- | --- | --- | --- | --- |
-| `0` | Full atomic commit (`kms->funcs->commit` + `wait_for_commit_done`) | `ci-146` (`65e451d`) | **HUNG** | Hung immediately after `T0:ok(...)` |
+| `0` | Full atomic commit (`kms->funcs->commit` + `wait_for_commit_done`) | `ci-151` (`60cbac5` + `d6f2273`) | **SURVIVED (15s)** | No hang (`T0..W14:ok(...)`; `dsi_bind_diag` only updates for `CS > 0`); visual confirmation pending |
 | `8` | Stop before `dsi_display_set_mode()` | `ci-142` (`dd3d983`) | **SURVIVED** | Survived full 7s (`T15:commit:stop8_pre_set_mode`) |
 | `9` | Stop after `dsi_display_set_mode()`, before `dsi_display_prepare()` | `ci-146` (`65e451d`) | **SURVIVED (15s)** | Previously hung 3/3 times on `ci-142`/`ci-144`; `dsi_bind_diag` preserved `commit:stop9_pre_disp_prep` |
-| `10` | Inside `dsi_display_prepare()`, stop before `ocp2131_enable()` | `ci-149` (`0b11d5e`) | **HUNG** | Hung after `T0:ok(...)` (previously `W1`/`W2` on `ci-146`/`ci-147`) |
-| `11` | Stop before `ktd3136_reg_init(false)` | — | **NOT TESTED** | Blocked until `CS:10` survives |
-| `12` | Stop before `dsi_panel_reset()` | — | **NOT TESTED** | Blocked until `CS:10` survives |
-| `13` | Stop before `dsi_display_enable()` | `ci-146` (`65e451d`) | **HUNG** | Hung after `W1:ok(...)` |
-| `14` | Stop before `sde_encoder_virt_enable()` | `ci-146` (`65e451d`) | **HUNG** | Hung after `W1:ok(...)` |
-| `15` | Stop before `kms->funcs->commit` | `ci-146` (`65e451d`) | **HUNG** | Hung after `T0:ok(...)` |
+| `10` | Inside `dsi_display_prepare()`, stop before `ocp2131_enable()` | `ci-151` (`60cbac5` + `d6f2273`) | **SURVIVED (15s)** | Reached `T24:commit:stop10_pre_ocp` |
+| `11` | Stop before `ktd3136_reg_init(false)` | `ci-151` (`60cbac5` + `d6f2273`) | **SURVIVED (15s)** | Reached `T29:commit:stop11_pre_ktd` |
+| `12` | Stop before `dsi_panel_reset()` | `ci-151` (`60cbac5` + `d6f2273`) | **SURVIVED (15s)** | Reached `T25:prep_panel`, `T26:commit:stop12_pre_reset` |
+| `13` | Stop before `dsi_display_enable()` | `ci-151` (`60cbac5` + `d6f2273`) | **SURVIVED (15s)** | Reached `T4:commit:stop13_pre_disp_enable` |
+| `14` | Stop before `sde_encoder_virt_enable()` | `ci-151` (`60cbac5` + `d6f2273`) | **SURVIVED (15s)** | `T5->T37` (~3.2s) and `T40->T71` (~3.1s) in `dsi_display_enable()`; `fts_ts` chip-id errors follow `UNBLANK` |
+| `15` | Stop before `kms->funcs->commit` | `ci-151` (`60cbac5` + `d6f2273`) | **SURVIVED (15s)** | `T27->T58` (~3.1s) and `T61->T93` (~3.2s) in `dsi_display_enable()`; empty filtered `DMESG` |
 | `24` | Stop before `dsi_display_ctrl_init()` | `ci-147` (`afdcee1`) | **SURVIVED (15s)** | Cleared ISR setup, `DSI_CORE_CLK ON`, PHY sw reset, and PHY enable |
-| `26` | Stop before `DSI_LINK_CLK ON` | `ci-147` (`afdcee1`) | **STUCK** | Stuck at `commit:prep_ctrl_init` (never reached `prep_host_en`) |
-| `28` | Stop before `dsi_panel_prepare()` | `ci-147` (`afdcee1`) | **HUNG** | Hung after `T0:ok(...)` |
+| `25` | Stop before `dsi_display_ctrl_host_enable()` | `ci-150` (`16697ef`) | **SURVIVED (15s)** | `T27:prep_phy_en`, `T28:hi_chk_err(-22)` on commit #2 |
+| `26` | Stop before `DSI_LINK_CLK ON` | `ci-150` (`16697ef`) | **SURVIVED (15s)** | `T23:hi_chk_err(-22)` on commit #2 (`ci-147` earlier stuck at `prep_ctrl_init`) |
+| `28` | Stop before `dsi_panel_prepare()` | `ci-151` (`60cbac5` + `d6f2273`) | **SURVIVED (15s)** | `T13:hi_chk_err(-22)` on commit #2 (previously hung on `ci-147`/`ci-150`) |
 | `30` | Inside `dsi_ctrl_host_init()`, stop before `host_setup` | `ci-149` (`0b11d5e`) | **SURVIVED (15s)** | Cleared `dsi_ctrl_check_state()` |
 | `31` | Inside `dsi_ctrl_host_init()`, stop before `video_engine_setup` | `ci-149` (`0b11d5e`) | **SURVIVED (15s)** | Cleared `setup_lane_map()` and `host_setup()` (first `DSI_R32`) |
 | `34` | Inside `dsi_ctrl_host_init()`, stop before `dsi_ctrl_toggle_error_interrupt_status(true)` | `ci-149` (`0b11d5e`) | **SURVIVED (15s)** | Cleared `video_engine_setup()`, `set_video_timing()`, `enable_status_interrupts(0x0)` |
+| `35` | After `toggle_error_interrupt_status(true)` snapshot | `ci-150` (`16697ef`) | **SURVIVED (15s)** | `ic=0,m=7ffffbff,f=11111010,c=c0f7c3,t=0,p=0,a=0,s=0` |
 | `64`, `70` | Early atomic stages | `ci-142` (`dd3d983`) | **SURVIVED** | `CS:70` dropped USB once at `W:1`, then passed 7/7 |
 | `90` | Pre-`set_mode` diagnostic stop | `ci-145` (`056f217`) | **SURVIVED (15s, 2/2)** | Earlier `ms=0` commits overwrote `dsi_bind_diag` before `65e451d` |
 | `94` | Mid-`set_mode` stop before host cfg | `ci-145` (`056f217`) | **HUNG** | Superseded by `65e451d` (`CS:9` now survives) |
 
 ---
 
-## Active Fix in `16697ef` (Dispatched, Not Yet Tested)
+## Root-Cause Resolution (`ci-150` + `ci-151`, HW-Verified Non-Hanging Through `CS:0`)
 
-### Exact Hang Isolation (`ci-147` -> `ci-149`)
-- `ci-147` (`afdcee1`): `CS:24` **SURVIVED (15s)**, `CS:26` **STUCK** at `prep_ctrl_init`, isolating the hang to **`dsi_ctrl_host_init()`**.
-- `ci-149` (`0b11d5e`, includes `f3a9985`): `CS:30`, `CS:31`, and `CS:34` **ALL SURVIVED (15s)**, while `CS:10` still **HUNG** right after `T0:ok(...)` — isolating the hang to **`dsi_ctrl_toggle_error_interrupt_status(dsi_ctrl, true)`** (`dsi_ctrl.c`).
-- Why `sde_irq()` can livelock on `DSI_ERROR`:
-  - `sde_core_irq_chip.irq_mask` only clears a software bit in `enabled_mask`.
-  - `sde_irq()` dispatches `HW_INTR_STATUS` without checking `enabled_mask` and returns `IRQ_HANDLED` when `handle_level_irq()` skips a disabled child IRQ (`IRQF_NO_AUTOEN` / `disable_irq_nosync()`).
-  - Unmasking `DSI_INT_CTRL` `BIT(25)` when an error asserts while masked or uncleared traps the CPU in an interrupt loop.
+### `ci-150` (`16697ef`)
+- `CS:35`, `CS:25`, and `CS:26` **SURVIVED (15s)** (`ic=0,m=7ffffbff,f=11111010,c=c0f7c3,t=0,p=0,a=0,s=0`), while `CS:28`, `CS:29`, and `CS:10` **HUNG** — isolating the remaining hang strictly to `CS:26 -> CS:28` (`DSI_LINK_CLK ON` / `dsi_display_soft_reset()`).
 
-### Changes Pushed in `16697ef`
-1. **`dsi_ctrl.c`:** Added `dsi_err_irq_en` module param (default `false`); `dsi_ctrl_toggle_error_interrupt_status()` keeps `DSI_ERROR` (`BIT(25)`) masked unless opted in and `irq_stat_mask != 0`.
-2. **`dsi_ctrl.c`:** Mask `DSI_ERR_INT_MASK0 = 0xFFFFFFFF` in both storm breakers and before `disable_irq_nosync()` when `irq_stat_mask == 0`; gate `dsi_ctrl_mask_error_status_interrupts()` re-enable behind `dsi_err_irq_en`; snapshot `ic/m/f/c/t/p/a/s` on `CS:35`.
-3. **`dsi_ctrl_hw_cmn.c`:** When `errors == 0`, write `DSI_ERR_INT_MASK0 = 0xFFFFFFFF` (previously `0x7FFF3BFF`, leaving bits `10, 14, 15, 31` unmasked).
-4. **`sde_irq.c`:** Reject asserted `hwirq` missing from `enabled_mask` with `pr_emerg_ratelimited` + `goto error;` (`IRQ_NONE`) instead of silently looping on `IRQ_HANDLED`.
-5. **`dsi_display.c`:** Guard `!display->panel || !display->panel->cur_mode` in `dsi_display_post_enable()`.
+### `ci-151` (`a12f052` + `d6f2273` + `033ad5a` + `60cbac5`)
+1. **DT `dispcc` fix (`a12f052`, `d6f2273`, `033ad5a`):** Vendor `ravelin.dtsi` gave `dispcc` only 4 clocks (`bi_tcxo`, `bi_tcxo_ao`, `sleep_clk`, `iface`) with `sleep_clk`/`GCC_DISP_AHB_CLK` swapped and omitted `dsi0_phy_pll_out_byteclk` (index 4) and `dsi0_phy_pll_out_dsiclk` (index 5). Linux `7.3.5` `dispcc-sm4450.c` uses `clk_parent_data.index`, so `dsi_ctrl_set_clock_source()` failed with `-EINVAL`. Fixed order `0..3` in `sm4450-7.3-bringup.dtsi` and full `0..5` (with `<&mdss_dsi_phy0 0>` / `<&mdss_dsi_phy0 1>`) in `ravelin-sde-display-sky-common.dtsi`.
+2. **Module fixes (`60cbac5`):** Propagated `phy_config_cb()` / `phy_pll_toggle_cb()` return codes in `dsi_clk_manager.c`, guarded zero-div in `dsi_pll_5nm.c`, added `CS:36..42` bisect probes and `pr_emerg` error logs.
+3. **Hardware result:** **`CS:28`, `CS:10`, `CS:11`, `CS:12`, `CS:13`, `CS:14`, `CS:15`, and `CS:0` ALL SURVIVED 15s.**
 
-### Next Test Plan Once `16697ef` Is Built
-1. Run **`CS:10`** first.
-2. If `CS:10` survives -> walk zero-reflash through `CS:11` -> `CS:12` -> `CS:13` -> `CS:14` -> `CS:15` -> `CS:0` (recovery UI).
-3. If `CS:10` still hangs -> run `CS:35` (register snapshot), then `CS:25` / `CS:26` / `CS:28` / `CS:29`.
+### Remaining Open Checks After `CS:0`
+1. Confirm visual screen state on `CS:0` (recovery UI visible vs backlight-only vs black vs DSC slice-boundary banding at `x = 540`).
+2. Check DRM/connector/backlight/debugfs state and `dmesg` if screen is black or glitched.
+3. Explain `dsi_display_enable()` taking ~3.1–3.2s per call (24 `last=1` LP cmds, only 120ms explicit `wait_ms`).
+4. Check why `fts_ts` logs `read chip id 3 times fail` after `xiaomi_panel_notify(UNBLANK)` inside `dsi_panel_enable()`.
 
 ---
 
