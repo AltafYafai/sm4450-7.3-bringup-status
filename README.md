@@ -1,6 +1,6 @@
 # Xiaomi SM4450 (`sky` / `ravelin` / `parrot`) — Android 18 Linux `7.3.5` Bring-Up Status
 
-Last updated: `2026-12-30T16:22Z`
+Last updated: `2026-12-30T16:31Z`
 
 Public status tracker, verification checklist, and changelog for bringing up **Android 18** on **Linux `7.3.5`** for **Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, model `23076RN4BI`)**.
 
@@ -18,9 +18,9 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 | --- | --- |
 | Device | Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, `23076RN4BI`) |
 | Target OS / Kernel | Android 18 / Linux `7.3.5` (`7.3.5-4k-g469d8c137eeb`) |
-| Active Target | Isolate minimal display fix knob (`sde_clear_axi_halt_en` + `sde_skip_axi_halt` / `msm_s2cr_shcfg` / `msm_actlr_val` / `msm_qmip_en` / `msm_dcache_clean`), bake permanent fix, boot System for lockscreen |
-| Last HW-Verified Build | **`ci-157`** (`29ffd61` on kernel `469d8c137`) — **CLEAN FULL `1080x2460` TWRP DISPLAY!** `dsi_cmd_fifo=N` (real `FETCH_MEMORY` DMA + DSC PPS + `reg_dma`), `IRQ 156: 82->83`, `IRQ 157: 63->64`, `br:547 pwr:0`, zero timeouts/errors, crisp TWRP 3.7.1_12-0 splash screen |
-| Immediate Check | Zero-build bisection scripts on `ci-157` (`1_no_dc_skip.txt`..`4_only_actlr1.txt`) to isolate the exact minimal knob (and check `fts_ts` input nodes) before baking the permanent fix |
+| Active Target | Flash permanent `sde_skip_axi_halt=1` default build (`483fc7f`, `oot_display` CI dispatched), verify zero-param display in recovery, then boot System (slot `_b`) for lockscreen + live touch |
+| Last HW-Verified Build | **`ci-157`** (`29ffd61` on kernel `469d8c137`) — **CLEAN FULL `1080x2460` TWRP DISPLAY!** Isolated to **`sde_clear_axi_halt_en=1` + `sde_skip_axi_halt=1` alone** (`1_only_skip.txt`: `shcfg=-1`, `actlr=-1`, `qmip=N`, `dc=N`, `fifo=N`, `IRQ 156: 82`, `IRQ 157: 63`, `br:547 pwr:0`, zero errors) |
+| Immediate Check | Wait for `oot_display` CI (`483fc7f`, likely `ci-158`), repack `vendor_dlkm_b` only, verify zero-param display, then boot System (slot `_b`) |
 | Flashing Target | Slot `_b` only (`boot_b`, `vendor_boot_b`, `dtbo_b`, `vendor_dlkm_b`) |
 
 ### Immediate Status
@@ -34,7 +34,14 @@ Public status tracker, verification checklist, and changelog for bringing up **A
     - **`IRQ 156` (`msm_drm`): `82 -> 83`**; **`IRQ 157` (`dsi_ctrl`, real `FETCH_MEMORY` DMA): `63 -> 64`**.
     - **Zero timeouts, zero `Oops`/`BUG`/`NULL`/`SError`/`underrun`, zero `failure waiting`.**
     - **Crisp, artifact-free `1080x2460` TWRP 3.7.1_12-0 splash screen** (no DSC slice split at `x = 540`).
-- **Next check (zero rebuild / zero reflash):** bisect which of `{sde_skip_axi_halt, msm_s2cr_shcfg=0, msm_actlr_val=1, msm_qmip_en=1, msm_dcache_clean}` is actually required alongside `sde_clear_axi_halt_en=1`, verify `fts_ts` touch status in recovery, then commit the minimal permanent fix and boot System (slot `_b`) for lockscreen.
+- **Exact root cause isolated on `ci-157` (zero-build bisection):**
+  - `1_no_dc_skip.txt` (`clr=Y skip=N shcfg=0 actlr=1 qmip=Y dc=N`): dark (`xh1=0x3f7f0000`, `IRQ 157 = 0`).
+  - `2_only_shcfg0.txt` (`clr=Y skip=N shcfg=0`): dark (`xh1=0x3f7f0000`, `IRQ 157 = 0`).
+  - `3_actlr_qmip.txt` (`clr=Y skip=N actlr=1 qmip=Y`): dark (`xh1=0x3f7f0000`, `IRQ 157 = 0`).
+  - **`1_only_skip.txt` (`clr=Y skip=Y shcfg=-1 actlr=-1 qmip=N dc=N`):** **CLEAN TWRP DISPLAY!** `INS:0`, `status:connected`, `enabled:enabled`, `dpms:On`, **`br:547 pwr:0`**, `IRQ 156: 82`, `IRQ 157: 63`, zero timeouts/errors.
+  - **Root cause:** On SM4450 (`ravelin`), `disp_cc_mdss_core_gdsc` retains FF state (`HW_CTRL | RETAIN_FF_ENABLE`). Calling `sde_vbif_axi_halt_request()` on `SDE_POWER_EVENT_PRE_DISABLE` wedges MDSS DMA reads (`reg_dma` XIN `7` + `dsi_ctrl` `FETCH_MEMORY`) even after clearing `VBIF_AXI_HALT_CTRL0` back to `0`.
+  - **Touch note:** `fts_ts` is already loaded on `/dev/input/event0` and IRQ `155` is firing (`10..13`); real UI touch verification moves to System boot lockscreen.
+- **Permanent fix pushed (`modules_7.3` `483fc7f`):** defaults `sde_skip_axi_halt = true` (keeps defensive `sde_clear_axi_halt_en = true` on `POST_ENABLE`) and quiets VBIF halt logs; `oot_display` CI dispatched (`vendor_dlkm_b` only update, kernel `469d8c137` unchanged).
 
 ---
 
@@ -121,7 +128,8 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 - [x] **MMNOC HF0/HF1 TBUs powered and clocked** (`ci-155`, kernel `469d8c137`: `mnoc_hf_{0,1}_tbu` bound, `vdd_rc=0 clk_rc=0`, GDSCs `pwr_on=1`, vote clocks `1 1 0 Y`)
 - [x] **VBIF AXI halt root cause diagnosed & cleared** (`ci-156` `c4054d5` proved `ah0=0x1 ah1=0x11 xh1=0x3fff3fff`; `ci-157` `29ffd61` cleared `ah0=0x1->0x0 ah1=0x11->0x10 xh1=0x3f7f0000`)
 - [x] **Full clean `1080x2460` DSC display verified on HW** (`ci-157`, `29ffd61`, `fifo=N clr=Y skip=Y shcfg=0 actlr=1 qmip=Y dc=Y`: `IRQ 156: 82->83`, `IRQ 157: 63->64`, `br:547 pwr:0`, zero timeouts/errors, crisp TWRP 3.7.1_12-0 splash screen)
-- [ ] Isolate minimal required knob(s) and bake permanent fix without temporary module params (IN PROGRESS)
+- [x] **Exact minimal display fix isolated** (`1_only_skip.txt`: `sde_clear_axi_halt_en=1` + `sde_skip_axi_halt=1` alone; `shcfg`/`actlr`/`qmip`/`dcache_clean`/`dsi_cmd_fifo` not required; `fts_ts` IRQ `155` alive on `/dev/input/event0`)
+- [ ] Verify permanent `483fc7f` build (`oot_display` CI dispatched, `vendor_dlkm_b` only) with zero module params (IN PROGRESS)
 - [ ] Verify normal System boot lockscreen + live touch (`fts_ts`) (PENDING)
 - [ ] **`smmu_sde_unsec_cb` DMA fetch (`FETCH_MEMORY` / `reg_dma` / 128 B DSC PPS)** — **IN PROGRESS** (`dsi_ctrl` `len=0x84` PPS at `0xfffd6000` and `reg_dma` at `0xfffff000` both time out while `FIFO_STORE` works; dumping `arm-smmu apps:` / `iommu_groups` via `3_smmu_dump.txt`)
 - [ ] **Clean unscrambled recovery UI on `CS:0`** (DSC PPS loaded, DSC slice-boundary check at `x = 540`) (BLOCKED by `smmu_sde_unsec_cb` / DSC PPS timeout)

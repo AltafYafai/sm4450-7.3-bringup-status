@@ -9,7 +9,12 @@ All notable commits, CI builds, and hardware verification milestones for Xiaomi 
 - **Hardware results (`msm_drm.ko` `4269272` B, `sha256: ba23f80c7726...`, `vendor_dlkm.img` `sha256: 59520236e7ab...`, `INS:0`):**
   - **`1_vbif_fix.txt` (`fifo=N clr=Y skip=N shcfg=-1 actlr=-1 qmip=N dc=N`):** `sde_vbif: clear axi_halt rc=0 ah0=0x1->0x0 ah1=0x11->0x10`; `xh1` changed from `0x3fff3fff` to **`0x3f7f0000`** (only XIN `7` = `qcom,sde-reg-dma-xin-id` stuck waiting on memory). Still timed out with zero SMMU faults (`gfsr=0x0`, `fsr=0x400`).
   - **`2_all_knobs.txt` (`fifo=N clr=Y skip=Y shcfg=0 actlr=1 qmip=Y dc=Y`):** **`IRQ 156: 82->83`, `IRQ 157: 63->64` (real `FETCH_MEMORY` DMA, no FIFO bypass), `br:547 pwr:0`, zero timeouts, zero errors, crisp `1080x2460` TWRP 3.7.1_12-0 splash screen** (no DSC split at `x = 540`). Recovery touch did not respond yet (to be checked with `fts_ts` in next pass).
-  - Zero-build bisection queued (`1_no_dc_skip.txt`..`4_only_actlr1.txt`) to isolate the minimal required knob(s).
+  - **Bisection proved the exact minimal fix:**
+    - `1_no_dc_skip.txt` (`clr=Y skip=N shcfg=0 actlr=1 qmip=Y dc=N`): dark (`xh1=0x3f7f0000`, `IRQ 157 = 0`).
+    - `2_only_shcfg0.txt` (`clr=Y skip=N shcfg=0`): dark (`xh1=0x3f7f0000`, `IRQ 157 = 0`).
+    - `3_actlr_qmip.txt` (`clr=Y skip=N actlr=1 qmip=Y`): dark (`xh1=0x3f7f0000`, `IRQ 157 = 0`).
+    - **`1_only_skip.txt` (`clr=Y skip=Y shcfg=-1 actlr=-1 qmip=N dc=N`):** **TWRP screen displayed cleanly!** `INS:0`, `br:547 pwr:0`, `IRQ 155` (`fts_ts`) `= 10` on `/dev/input/event0`, `IRQ 156 = 82`, `IRQ 157 = 63`, zero errors.
+  - **Permanent fix pushed (`483fc7f`):** default `sde_skip_axi_halt = true` in `sde_vbif.c` (keeping defensive `sde_clear_axi_halt_en = true` on `POST_ENABLE`) and quiet VBIF halt logs; `oot_display` CI dispatched.
 
 ## `2026-12-30` — `ci-156` / `c4054d5` (Modules) — HW VERIFIED (Root Cause Found: Stuck `VBIF_AXI_HALT_CTRL0`)
 - Added timeout dumps (`msm_dump_apps_smmu_ex`, `msm_dump_ptw`, `msm_dump_disp_hw`) and opt-in test params (`msm_s2cr_shcfg`, `msm_actlr_val`, `msm_qmip_en`).
