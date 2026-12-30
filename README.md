@@ -1,6 +1,6 @@
 # Xiaomi SM4450 (`sky` / `ravelin` / `parrot`) — Android 18 Linux `7.3.5` Bring-Up Status
 
-Last updated: `2026-12-30T13:55Z`
+Last updated: `2026-12-30T16:22Z`
 
 Public status tracker, verification checklist, and changelog for bringing up **Android 18** on **Linux `7.3.5`** for **Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, model `23076RN4BI`)**.
 
@@ -17,24 +17,24 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 | Field | Value |
 | --- | --- |
 | Device | Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, `23076RN4BI`) |
-| Target OS / Kernel | Android 18 / Linux `7.3.5` (`7.3.5-4k-g96d4cfa6cf98`) |
-| Active Target | Display commit path (`dsi_display_prepare()`), lockscreen, and basic functionality |
-| Last HW-Verified Build | **`ci-153`** (`bb292ac`) — **FIRST SCREEN LIGHT-UP!** With `dsi_cmd_fifo=1`, `IRQ 157` (`dsi_ctrl`) fired `48` times, `cmd_dma_done OK`, `ktd3136` turned on (`0x04=0x05 0x05=0xca`), and the full `1080x2460` panel lit up with a repeating vertical grid/stripe pattern (missing 128 B DSC PPS) |
-| Immediate Check | Read-only `3_smmu_dump.txt` on `ci-153` to dump `arm-smmu apps:` `boot smr[]`/`wr_s2cr[]` lines and `iommu_groups` for `smmu_sde_unsec_cb` |
+| Target OS / Kernel | Android 18 / Linux `7.3.5` (`7.3.5-4k-g469d8c137eeb`) |
+| Active Target | Isolate minimal display fix knob (`sde_clear_axi_halt_en` + `sde_skip_axi_halt` / `msm_s2cr_shcfg` / `msm_actlr_val` / `msm_qmip_en` / `msm_dcache_clean`), bake permanent fix, boot System for lockscreen |
+| Last HW-Verified Build | **`ci-157`** (`29ffd61` on kernel `469d8c137`) — **CLEAN FULL `1080x2460` TWRP DISPLAY!** `dsi_cmd_fifo=N` (real `FETCH_MEMORY` DMA + DSC PPS + `reg_dma`), `IRQ 156: 82->83`, `IRQ 157: 63->64`, `br:547 pwr:0`, zero timeouts/errors, crisp TWRP 3.7.1_12-0 splash screen |
+| Immediate Check | Zero-build bisection scripts on `ci-157` (`1_no_dc_skip.txt`..`4_only_actlr1.txt`) to isolate the exact minimal knob (and check `fts_ts` input nodes) before baking the permanent fix |
 | Flashing Target | Slot `_b` only (`boot_b`, `vendor_boot_b`, `dtbo_b`, `vendor_dlkm_b`) |
 
 ### Immediate Status
 
-- **Stage reached (`ci-153`, `bb292ac`) — FIRST PANEL LIGHT-UP ON LINUX `7.3.5`:**
-  - **`dsi_cmd_fifo=1` (`FIFO_STORE` bypass for small commands) immediately unblocked DSI command TX:**
-    - `IRQ 157` (`sde 4 dsi_ctrl`) jumped from `0` to **`48`**, logging **`dsi_ctrl: cmd_dma_done OK ret=50 trig=1 fl=0x150 fifo_mode=1`**.
-    - Panel ON commands (`0x11` Sleep Out / `0x29` Display On) reached the panel, PWM started, `ktd3136` enabled (`br:547 pwr:0`, `0x04=0x05 0x05=0xca`), and the full `1080x2460` panel lit up evenly (repeating vertical grid/stripe pattern).
-  - **Baseline (`dsi_cmd_fifo=0`):** `IRQ 157 = 0`, `to#1..3` all timed out on `FETCH_MEMORY` (`fl=0x160`, `off=0xfffd6000`, `len=0x8`, `st=0x0`), and `reg_dma` timed out (`rc=-110 val=0x0 mask=0x10000 off=0x160 iova=0xfffff000`).
-- **Root cause of striped pattern & remaining blocker:**
-  - `to#1` in `FIFO_TEST` (`26.631s`) is **`len=0x84` (132 B = 4 B header + 128 B DSC PPS)**. Because `DSI_CTRL_MAX_CMD_FIFO_STORE_SIZE` is `64` B, DSC PPS still fell back to `FETCH_MEMORY` (`fl=0x160`, `off=0xfffd6000`) and timed out (`st=0x0`), leaving the panel without DSC PPS.
-  - Both `dsi_ctrl` `FETCH_MEMORY` (`0xfffd6000`) and `reg_dma` (`0xfffff000`) read through **`smmu_sde_unsec_cb` (`SID 0x800`, mask `0x402`, `dma-coherent`)**, while `FIFO_STORE` bypasses AXI DMA/SMMU and works.
-  - After `to#1` stalled CMD DMA, `to#2`/`to#3` (`fl=0x150`, `tpg=0x30006`, `st=0x10`, `ic=0x10002`) also timed out until the `29.971s`/`30.005s` disable/enable reset.
-- **Next check (zero reflash):** `3_smmu_dump.txt` collects `arm-smmu apps:` `boot smr[]`/`pin`/`wr_s2cr[]` lines, `iommu_groups`, and `dri/0/state` on `ci-153` to fix `smmu_sde_unsec_cb` in one build.
+- **Stage reached (`ci-157`, `29ffd61` on kernel `469d8c137`) — CLEAN FULL DISPLAY ON LINUX `7.3.5`:**
+  - **`ci-155` (`469d8c137`):** enabled `mnoc_hf_0_tbu` (`0x151ed000`) and `mnoc_hf_1_tbu` (`0x151f1000`) clocks and GDSCs (`hlos1_vote_mmnoc_mmu_tbu_hf{0,1}_gdsc`, `raw=0x80000001 pwr_on=1`, `vdd_rc=0 clk_rc=0`).
+  - **`ci-156` (`c4054d5`):** read-only timeout dumps proved `VBIF_AXI_HALT_CTRL0` (`0xaeb0208`) was stuck at `0x1` (`ah1=0x11`, `xh1=0x3fff3fff`), blocking every MDSS AXI DMA read across `PRE_DISABLE -> POST_ENABLE` because `disp_cc_mdss_core_gdsc` retains state (`RETAIN_FF_ENABLE`) and `sde_hw_vbif.c` lacked `clear_axi_halt`.
+  - **`ci-157` (`29ffd61`):** added `sde_hw_clear_axi_halt()` on `POST_ENABLE` (`ah0=0x1->0x0 ah1=0x11->0x10`, `xh1` dropped to `0x3f7f0000` with only XIN `7` = `reg_dma` waiting on memory) plus `sde_skip_axi_halt`.
+  - **Combined knob run (`2_all_knobs.txt`, `fifo=N clr=Y skip=Y shcfg=0 actlr=1 qmip=Y dc=Y`):**
+    - **`INS:0`**, `status:connected`, `enabled:enabled`, `dpms:On`, **`br:547 pwr:0`**.
+    - **`IRQ 156` (`msm_drm`): `82 -> 83`**; **`IRQ 157` (`dsi_ctrl`, real `FETCH_MEMORY` DMA): `63 -> 64`**.
+    - **Zero timeouts, zero `Oops`/`BUG`/`NULL`/`SError`/`underrun`, zero `failure waiting`.**
+    - **Crisp, artifact-free `1080x2460` TWRP 3.7.1_12-0 splash screen** (no DSC slice split at `x = 540`).
+- **Next check (zero rebuild / zero reflash):** bisect which of `{sde_skip_axi_halt, msm_s2cr_shcfg=0, msm_actlr_val=1, msm_qmip_en=1, msm_dcache_clean}` is actually required alongside `sde_clear_axi_halt_en=1`, verify `fts_ts` touch status in recovery, then commit the minimal permanent fix and boot System (slot `_b`) for lockscreen.
 
 ---
 
@@ -118,6 +118,11 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 - [x] **`sde_encoder_kickoff()` / `read_poll_timeout()` infinite wait fixed** (`aa9c211`, `ci-152` — `msm_drm` IRQ `156` now ticks at ~90 Hz, `plane-0` attached to `recovery` `fb=44` `1080x2460` `XB24`)
 - [x] **`sde_connector_helper_bridge_enable()` & `ktd3136_bl_set_brightness(547)` verified on HW** (`ci-152`: `0x04=0x05 0x05=0xca` = exact table entry `1621`, zeroed on blank; `actual_brightness` reads `0` only because `sde_backlight_device_get_brightness()` returns `0`)
 - [x] **Panel light-up & `FIFO_STORE` DSI command TX verified on HW** (`ci-153`, `bb292ac`, `dsi_cmd_fifo=1`: `IRQ 157 = 48`, `cmd_dma_done OK ret=50 trig=1 fl=0x150 fifo_mode=1`, `ktd3136` PWM active at `0x04=0x05 0x05=0xca`, full `1080x2460` panel evenly lit)
+- [x] **MMNOC HF0/HF1 TBUs powered and clocked** (`ci-155`, kernel `469d8c137`: `mnoc_hf_{0,1}_tbu` bound, `vdd_rc=0 clk_rc=0`, GDSCs `pwr_on=1`, vote clocks `1 1 0 Y`)
+- [x] **VBIF AXI halt root cause diagnosed & cleared** (`ci-156` `c4054d5` proved `ah0=0x1 ah1=0x11 xh1=0x3fff3fff`; `ci-157` `29ffd61` cleared `ah0=0x1->0x0 ah1=0x11->0x10 xh1=0x3f7f0000`)
+- [x] **Full clean `1080x2460` DSC display verified on HW** (`ci-157`, `29ffd61`, `fifo=N clr=Y skip=Y shcfg=0 actlr=1 qmip=Y dc=Y`: `IRQ 156: 82->83`, `IRQ 157: 63->64`, `br:547 pwr:0`, zero timeouts/errors, crisp TWRP 3.7.1_12-0 splash screen)
+- [ ] Isolate minimal required knob(s) and bake permanent fix without temporary module params (IN PROGRESS)
+- [ ] Verify normal System boot lockscreen + live touch (`fts_ts`) (PENDING)
 - [ ] **`smmu_sde_unsec_cb` DMA fetch (`FETCH_MEMORY` / `reg_dma` / 128 B DSC PPS)** — **IN PROGRESS** (`dsi_ctrl` `len=0x84` PPS at `0xfffd6000` and `reg_dma` at `0xfffff000` both time out while `FIFO_STORE` works; dumping `arm-smmu apps:` / `iommu_groups` via `3_smmu_dump.txt`)
 - [ ] **Clean unscrambled recovery UI on `CS:0`** (DSC PPS loaded, DSC slice-boundary check at `x = 540`) (BLOCKED by `smmu_sde_unsec_cb` / DSC PPS timeout)
 - [ ] Check `enc35 intf1 failure waiting for disable: -110` on blank (`ci-152`, `t=190.77s`) and `fts_ts` `get_chip_id` error after panel resume notifier (PENDING)

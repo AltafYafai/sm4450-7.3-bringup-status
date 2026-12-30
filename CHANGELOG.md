@@ -4,6 +4,23 @@ All notable commits, CI builds, and hardware verification milestones for Xiaomi 
 
 ---
 
+## `2026-12-30` — `ci-157` / `29ffd61` (Modules on Kernel `469d8c137`) — HW VERIFIED (**CLEAN FULL `1080x2460` DISPLAY**)
+- Added `sde_hw_clear_axi_halt()` in `sde_hw_vbif.c` called on `SDE_POWER_EVENT_POST_ENABLE` (`sde_kms.c`), plus `sde_clear_axi_halt_en` (default `1`) and `sde_skip_axi_halt` (default `0`).
+- **Hardware results (`msm_drm.ko` `4269272` B, `sha256: ba23f80c7726...`, `vendor_dlkm.img` `sha256: 59520236e7ab...`, `INS:0`):**
+  - **`1_vbif_fix.txt` (`fifo=N clr=Y skip=N shcfg=-1 actlr=-1 qmip=N dc=N`):** `sde_vbif: clear axi_halt rc=0 ah0=0x1->0x0 ah1=0x11->0x10`; `xh1` changed from `0x3fff3fff` to **`0x3f7f0000`** (only XIN `7` = `qcom,sde-reg-dma-xin-id` stuck waiting on memory). Still timed out with zero SMMU faults (`gfsr=0x0`, `fsr=0x400`).
+  - **`2_all_knobs.txt` (`fifo=N clr=Y skip=Y shcfg=0 actlr=1 qmip=Y dc=Y`):** **`IRQ 156: 82->83`, `IRQ 157: 63->64` (real `FETCH_MEMORY` DMA, no FIFO bypass), `br:547 pwr:0`, zero timeouts, zero errors, crisp `1080x2460` TWRP 3.7.1_12-0 splash screen** (no DSC split at `x = 540`). Recovery touch did not respond yet (to be checked with `fts_ts` in next pass).
+  - Zero-build bisection queued (`1_no_dc_skip.txt`..`4_only_actlr1.txt`) to isolate the minimal required knob(s).
+
+## `2026-12-30` — `ci-156` / `c4054d5` (Modules) — HW VERIFIED (Root Cause Found: Stuck `VBIF_AXI_HALT_CTRL0`)
+- Added timeout dumps (`msm_dump_apps_smmu_ex`, `msm_dump_ptw`, `msm_dump_disp_hw`) and opt-in test params (`msm_s2cr_shcfg`, `msm_actlr_val`, `msm_qmip_en`).
+- **Hardware results:** all 4 runs showed clean SMRs/PTW/leaf data (`0` SMMU faults) and **`VBIF_AXI_HALT_CTRL0=0x1`, `ah1=0x11`, `xh1=0x3fff3fff`**, masking the 3 knobs and halting every MDSS AXI read inside VBIF.
+
+## `2026-12-30` — `ci-155` / `469d8c137` (Kernel) — HW VERIFIED (HF0/HF1 TBUs Enabled)
+- Populated and enabled `mnoc_hf_0_tbu` (`0x151ed000`) and `mnoc_hf_1_tbu` (`0x151f1000`) with their GDSCs (`hlos1_vote_mmnoc_mmu_tbu_hf{0,1}_gdsc`, `raw=0x80000001 pwr_on=1`, `vdd_rc=0 clk_rc=0`, vote clocks `1 1 0 Y`).
+
+## `2026-12-30` — `ci-154` / `14d1ddc` (Modules) — HW VERIFIED
+- Ruled out cache coherency alone while `ah0=0x1` was still set (`msm_dcache_clean=1`).
+
 ## `2026-12-30` — `ci-153` / `bb292ac` (Modules) — HW VERIFIED (**FIRST PANEL LIGHT-UP**, `smmu_sde_unsec_cb` Isolated)
 - Added full raw `dsi_ctrl` + `disp_cc_base` + `cmd_buffer_iova` register snapshot on the first 3 `cmd_dma_done` timeouts (`dsi_ctrl.c`), plus one-shot `cmd_dma_done OK` log and `tx_cmd_buf` `aspace`/`iova` log (`dsi_display.c`).
 - Added `dsi_cmd_fifo` module param (default `false`) to force `DSI_CTRL_CMD_FIFO_STORE` for small commands (`msg->tx_len + 7 <= 64`), deferring `reset_cmd_fifo()` until after `cmd_dma_done`.
