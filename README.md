@@ -1,6 +1,6 @@
 # Xiaomi SM4450 (`sky` / `ravelin` / `parrot`) — Android 18 Linux `7.3.5` Bring-Up Status
 
-Last updated: `2026-12-29T20:00Z`
+Last updated: `2026-12-30T13:55Z`
 
 Public status tracker, verification checklist, and changelog for bringing up **Android 18** on **Linux `7.3.5`** for **Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, model `23076RN4BI`)**.
 
@@ -19,21 +19,22 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 | Device | Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, `23076RN4BI`) |
 | Target OS / Kernel | Android 18 / Linux `7.3.5` (`7.3.5-4k-g96d4cfa6cf98`) |
 | Active Target | Display commit path (`dsi_display_prepare()`), lockscreen, and basic functionality |
-| Last HW-Verified Build | **`ci-152`** (`aa9c211`) — `read_poll_timeout` fix unblocked kickoff (`IRQ 156` ~90 Hz, `ktd3136` updated to `0x05/0xca`); **isolated dark screen to `dsi_ctrl` `cmd_dma_done` timeout (`status=0x0`, `irq=157`)** on all 24 panel ON commands |
-| Immediate Check | Modules **`bb292ac`** (full `dsi_ctrl` timeout register dump + `dsi_cmd_fifo` test param + `tx_cmd_buf` IOVA log) — CI dispatched |
+| Last HW-Verified Build | **`ci-153`** (`bb292ac`) — **FIRST SCREEN LIGHT-UP!** With `dsi_cmd_fifo=1`, `IRQ 157` (`dsi_ctrl`) fired `48` times, `cmd_dma_done OK`, `ktd3136` turned on (`0x04=0x05 0x05=0xca`), and the full `1080x2460` panel lit up with a repeating vertical grid/stripe pattern (missing 128 B DSC PPS) |
+| Immediate Check | Read-only `3_smmu_dump.txt` on `ci-153` to dump `arm-smmu apps:` `boot smr[]`/`wr_s2cr[]` lines and `iommu_groups` for `smmu_sde_unsec_cb` |
 | Flashing Target | Slot `_b` only (`boot_b`, `vendor_boot_b`, `dtbo_b`, `vendor_dlkm_b`) |
 
 ### Immediate Status
 
-- **Stage reached (`ci-152`, `aa9c211`):**
-  - Fixing all 6 swapped `read_poll_timeout()` calls in `msm/sde/` **completely unblocked `sde_encoder_kickoff()`**.
-  - `msm_drm` IRQ `156` (`GICv3 115`) runs at **~90 Hz** (`1177 -> 9884 -> 11107`, matching `1080x2460x90vid`), and `sde_connector_helper_bridge_enable()` ran -> `ktd3136_bl_set_brightness(547)` wrote exact `bl_mapping_table_ktd3136_b[547] = 1621` (`0x04=0x05 0x05=0xca`, then `0x04=0x07 0x05=0xff` live via `6_bl_live.txt`, `0x0a=0x00`).
-  - `plane-0` has `recovery`'s live `1080x2460` `XB24` framebuffer (`fb=44`, `start=0x00100000`).
-- **Root cause of dark screen (`ci-152` `5_cs0_diag.txt`):**
-  - **All 24 panel ON commands (including `0x11` Sleep Out and `0x29` Display On) timed out in LP mode** with **`dsi_ctrl: cmd_dma_done timeout status=0x0 irq=157 mask=0x401`** (`DSI_INT_CTRL & BIT(0) == 0`, `dsi_ctrl` IRQ `157 = 0`).
-  - Because `ktd3136` is in PWM mode (`0x06=0x1b`) and the panel never exited sleep/display-on, backlight stayed dark even at `0x04=0x07 0x05=0xff`.
-  - Also logged at blank (`t=190.77s`): `enc35 intf1 failure waiting for disable: -110` (`ocp2131_disable: entry`, `0x04/0x05` zeroed).
-- **Dispatched diagnostic & test (`bb292ac`):** Dumps full raw `dsi_ctrl` + `disp_cc_base` registers + `cmd_buffer_iova` on the first 3 timeouts, logs `tx_cmd_buf` IOVA/aspace, and adds `dsi_cmd_fifo=1` (`FIFO_STORE` for small commands `<= 57B`, bypassing AXI DMA/SMMU to split SMMU vs PHY/ctrl/clock bugs in one build).
+- **Stage reached (`ci-153`, `bb292ac`) — FIRST PANEL LIGHT-UP ON LINUX `7.3.5`:**
+  - **`dsi_cmd_fifo=1` (`FIFO_STORE` bypass for small commands) immediately unblocked DSI command TX:**
+    - `IRQ 157` (`sde 4 dsi_ctrl`) jumped from `0` to **`48`**, logging **`dsi_ctrl: cmd_dma_done OK ret=50 trig=1 fl=0x150 fifo_mode=1`**.
+    - Panel ON commands (`0x11` Sleep Out / `0x29` Display On) reached the panel, PWM started, `ktd3136` enabled (`br:547 pwr:0`, `0x04=0x05 0x05=0xca`), and the full `1080x2460` panel lit up evenly (repeating vertical grid/stripe pattern).
+  - **Baseline (`dsi_cmd_fifo=0`):** `IRQ 157 = 0`, `to#1..3` all timed out on `FETCH_MEMORY` (`fl=0x160`, `off=0xfffd6000`, `len=0x8`, `st=0x0`), and `reg_dma` timed out (`rc=-110 val=0x0 mask=0x10000 off=0x160 iova=0xfffff000`).
+- **Root cause of striped pattern & remaining blocker:**
+  - `to#1` in `FIFO_TEST` (`26.631s`) is **`len=0x84` (132 B = 4 B header + 128 B DSC PPS)**. Because `DSI_CTRL_MAX_CMD_FIFO_STORE_SIZE` is `64` B, DSC PPS still fell back to `FETCH_MEMORY` (`fl=0x160`, `off=0xfffd6000`) and timed out (`st=0x0`), leaving the panel without DSC PPS.
+  - Both `dsi_ctrl` `FETCH_MEMORY` (`0xfffd6000`) and `reg_dma` (`0xfffff000`) read through **`smmu_sde_unsec_cb` (`SID 0x800`, mask `0x402`, `dma-coherent`)**, while `FIFO_STORE` bypasses AXI DMA/SMMU and works.
+  - After `to#1` stalled CMD DMA, `to#2`/`to#3` (`fl=0x150`, `tpg=0x30006`, `st=0x10`, `ic=0x10002`) also timed out until the `29.971s`/`30.005s` disable/enable reset.
+- **Next check (zero reflash):** `3_smmu_dump.txt` collects `arm-smmu apps:` `boot smr[]`/`pin`/`wr_s2cr[]` lines, `iommu_groups`, and `dri/0/state` on `ci-153` to fix `smmu_sde_unsec_cb` in one build.
 
 ---
 
@@ -116,8 +117,9 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 - [x] **`ktd3136` backlight IC alive on I2C** (`0x00=0x18`, `0x0a=0x00` no fault; direct reg writes verified)
 - [x] **`sde_encoder_kickoff()` / `read_poll_timeout()` infinite wait fixed** (`aa9c211`, `ci-152` — `msm_drm` IRQ `156` now ticks at ~90 Hz, `plane-0` attached to `recovery` `fb=44` `1080x2460` `XB24`)
 - [x] **`sde_connector_helper_bridge_enable()` & `ktd3136_bl_set_brightness(547)` verified on HW** (`ci-152`: `0x04=0x05 0x05=0xca` = exact table entry `1621`, zeroed on blank; `actual_brightness` reads `0` only because `sde_backlight_device_get_brightness()` returns `0`)
-- [ ] **`dsi_ctrl` `cmd_dma_done` timeout (`status=0x0`, `irq=157`) on all 24 panel ON commands** — **IN PROGRESS** (`bb292ac` adds full `dsi_ctrl` register dump, `tx_cmd_buf` IOVA log, and `dsi_cmd_fifo=1` bypass test; CI dispatched)
-- [ ] **Visual screen confirmation on `CS:0`** (recovery UI visible, backlight active, DSC slice-boundary check at `x = 540`) (BLOCKED by `cmd_dma_done` timeout)
+- [x] **Panel light-up & `FIFO_STORE` DSI command TX verified on HW** (`ci-153`, `bb292ac`, `dsi_cmd_fifo=1`: `IRQ 157 = 48`, `cmd_dma_done OK ret=50 trig=1 fl=0x150 fifo_mode=1`, `ktd3136` PWM active at `0x04=0x05 0x05=0xca`, full `1080x2460` panel evenly lit)
+- [ ] **`smmu_sde_unsec_cb` DMA fetch (`FETCH_MEMORY` / `reg_dma` / 128 B DSC PPS)** — **IN PROGRESS** (`dsi_ctrl` `len=0x84` PPS at `0xfffd6000` and `reg_dma` at `0xfffff000` both time out while `FIFO_STORE` works; dumping `arm-smmu apps:` / `iommu_groups` via `3_smmu_dump.txt`)
+- [ ] **Clean unscrambled recovery UI on `CS:0`** (DSC PPS loaded, DSC slice-boundary check at `x = 540`) (BLOCKED by `smmu_sde_unsec_cb` / DSC PPS timeout)
 - [ ] Check `enc35 intf1 failure waiting for disable: -110` on blank (`ci-152`, `t=190.77s`) and `fts_ts` `get_chip_id` error after panel resume notifier (PENDING)
 - [ ] Boot System (slot `_b`) and reach Android 18 lockscreen with working display & touch (PENDING visual check)
 - [ ] Verify dynamic refresh rates (`90 / 60 / 49 / 30 Hz`) and backlight brightness control (PENDING)
@@ -151,7 +153,7 @@ See [DISPLAY_BISECT.md](DISPLAY_BISECT.md) for the complete stage table, DT fact
 | Status Tracker | `AltafYafai/sm4450-7.3-bringup-status` | Public | `main` | this repo |
 | CI Builder | `AltafYafai/Action-SM4450-Kernel-Builder-7.3` | Public | `main` | `033ad5a` |
 | Kernel Tree | `AltafYafai/android_kernel_xiaomi_sm4450_7.3` | Private | `bringup/android18-7.3` | `96d4cfa6c` |
-| OOT Modules | `AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3` | Private | `bringup/android18-7.3` | `aa9c211` (dispatched; `ci-151` built `60cbac5`) |
+| OOT Modules | `AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3` | Private | `bringup/android18-7.3` | `bb292ac` (`ci-153`) |
 | Devicetrees | `AltafYafai/android_kernel_xiaomi_sm4450-devicetrees_7.3` | Private | `bringup/android18-7.3` | `d6f2273` (`a12f052` + `d6f2273`, `ci-151`) |
 
 ---

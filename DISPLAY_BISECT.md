@@ -1,6 +1,6 @@
 # Display Bring-Up & Atomic Commit Bisect (`msm_drm.ko`)
 
-Last updated: `2026-12-29T20:00Z`
+Last updated: `2026-12-30T13:55Z`
 
 This document tracks the exact technical state of the Linux `7.3.5` display bring-up on Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`).
 
@@ -69,16 +69,20 @@ Static audit checks verified clean:
 2. **Module fixes (`60cbac5`):** Propagated `phy_config_cb()` / `phy_pll_toggle_cb()` return codes in `dsi_clk_manager.c`, guarded zero-div in `dsi_pll_5nm.c`, added `CS:36..42` bisect probes and `pr_emerg` error logs.
 3. **Hardware result:** **`CS:28`, `CS:10`, `CS:11`, `CS:12`, `CS:13`, `CS:14`, `CS:15`, and `CS:0` ALL SURVIVED 15s.**
 
-### Remaining Open Checks After `ci-152` (`aa9c211` -> `bb292ac`)
+### Remaining Open Checks After `ci-153` (`bb292ac`)
 1. **`sde_encoder_kickoff()` / `read_poll_timeout()` RESOLVED (`ci-152`, `aa9c211`):**
    - `msm_drm` IRQ `156` (`GICv3 115`) runs at **~90 Hz** (`1177 -> 9884 -> 11107`, stopping cleanly on blank at `t=190.77s`).
    - `sde_connector_helper_bridge_enable()` ran and wrote `ktd3136` `0x04=0x05 0x05=0xca` (`bl_mapping_table_ktd3136_b[547] = 1621`), and `6_bl_live.txt` wrote `0x04=0x07 0x05=0xff` live (`0x0a=0x00`).
    - `plane-0` has `recovery`'s `1080x2460` `XB24` framebuffer (`fb=44`, `start=0x00100000`).
-2. **Active blocker — `dsi_ctrl` `cmd_dma_done` timeout (`status=0x0`, `irq=157`, `mask=0x401`):**
-   - All 24 panel ON commands (`0x11` Sleep Out and `0x29` Display On included) timed out in LP mode (`24 * 204ms + 120ms`).
-   - `DSI_INT_CTRL & BIT(0)` was `0` (not merely an IRQ routing miss).
-   - `bb292ac` (dispatched) logs raw `dsi_ctrl` + `disp_cc_base` + `cmd_buffer_iova` on the first 3 timeouts, logs `tx_cmd_buf` IOVA/aspace, and adds `dsi_cmd_fifo=1` (`FIFO_STORE` for small commands `<= 57B`, deferring `reset_cmd_fifo()` until after `cmd_dma_done`) to separate AXI DMA/SMMU from controller/PHY/clock issues in one build.
-3. Also note `[sde error]enc35 intf1 failure waiting for disable: -110` on blank (`t=190.77s`) and `fts_ts` `focaltech_ts_fw_.bin` / `avc: denied { firmware_load }` in recovery.
+2. **`FIFO_STORE` command TX & panel light-up VERIFIED (`ci-153`, `bb292ac`):**
+   - `dsi_cmd_fifo=1` (`FIFO:Y`): `IRQ 157` (`dsi_ctrl`) jumped from `0` to **`48`**, logging **`dsi_ctrl: cmd_dma_done OK ret=50 trig=1 fl=0x150 fifo_mode=1`**.
+   - Panel exited sleep/display-on, PWM started, `ktd3136` enabled (`br:547 pwr:0`, `0x04=0x05 0x05=0xca`), and the full `1080x2460` screen lit up evenly (repeating vertical grid/stripe pattern).
+   - `dsi_cmd_fifo=0` (`FIFO:N`): `IRQ 157 = 0`, `to#1..3` all timed out on `FETCH_MEMORY` (`fl=0x160`, `off=0xfffd6000`, `len=0x8`, `st=0x0`), and `reg_dma` timed out (`rc=-110 val=0x0 mask=0x10000 off=0x160 iova=0xfffff000`).
+3. **Active blocker — `smmu_sde_unsec_cb` DMA fetch (`FETCH_MEMORY` / `reg_dma` / 128 B DSC PPS):**
+   - `to#1` in `FIFO_TEST` (`26.631s`) is `len=0x84` (132 B = 4 B header + 128 B DSC PPS), which exceeds `DSI_CTRL_MAX_CMD_FIFO_STORE_SIZE` (`64` B) and falls back to `FETCH_MEMORY` (`fl=0x160`, `off=0xfffd6000`), timing out (`st=0x0`).
+   - Missing DSC PPS explains the repeating vertical grid/stripe pattern across the lit panel. After `to#1` stalled CMD DMA, `to#2`/`to#3` (`fl=0x150`, `tpg=0x30006`, `st=0x10`, `ic=0x10002`) also timed out until the `29.971s`/`30.005s` disable/enable reset.
+   - Both `tx_cmd_buf` (`0xfffd6000`) and `reg_dma` (`0xfffff000`) go through `smmu_sde_unsec_cb` (`SID 0x800`, mask `0x402`, `dma-coherent`). Zero-reflash `3_smmu_dump.txt` collects `arm-smmu apps:` `boot smr[]`/`pin`/`wr_s2cr[]` lines and `iommu_groups` next.
+4. Also note `[sde error]enc35 intf1 failure waiting for disable: -110` on blank (`t=190.77s`) and `fts_ts` `focaltech_ts_fw_.bin` / `avc: denied { firmware_load }` in recovery.
 
 ---
 

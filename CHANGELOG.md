@@ -4,10 +4,14 @@ All notable commits, CI builds, and hardware verification milestones for Xiaomi 
 
 ---
 
-## `2026-12-29` — `bb292ac` (Modules, CI Dispatched)
+## `2026-12-30` — `ci-153` / `bb292ac` (Modules) — HW VERIFIED (**FIRST PANEL LIGHT-UP**, `smmu_sde_unsec_cb` Isolated)
 - Added full raw `dsi_ctrl` + `disp_cc_base` + `cmd_buffer_iova` register snapshot on the first 3 `cmd_dma_done` timeouts (`dsi_ctrl.c`), plus one-shot `cmd_dma_done OK` log and `tx_cmd_buf` `aspace`/`iova` log (`dsi_display.c`).
-- Added `dsi_cmd_fifo` module param (default `false`) to force `DSI_CTRL_CMD_FIFO_STORE` for small commands (`msg->tx_len + 7 <= 64`), deferring `reset_cmd_fifo()` until after `cmd_dma_done` so the TPG FIFO is not wiped mid-TX.
-- Status: pushed and `phase61` CI dispatched; **NOT YET HW-VERIFIED**.
+- Added `dsi_cmd_fifo` module param (default `false`) to force `DSI_CTRL_CMD_FIFO_STORE` for small commands (`msg->tx_len + 7 <= 64`), deferring `reset_cmd_fifo()` until after `cmd_dma_done`.
+- **Hardware results (`msm_drm.ko` `4213584` B, `sha256: f073c64e5c0e...`, `vendor_dlkm.img` `sha256: 9cdf8500f77d...`, `INS:0`):**
+  - **`1_dma_dump.txt` (`FIFO:N`):** `IRQ 157 = 0`, `IRQ 156 = 54 -> 54`, `br:0 act:0 pwr:4`, `ktd: 0x04=0x00 0x05=0x00`, `to#1..3` all timed out on `FETCH_MEMORY` (`fl=0x160`, `off=0xfffd6000`, `len=0x8`, `st=0x0`), plus `reg_dma: poll wait failed rc=-110 val=0x0 mask=0x10000 off=0x160 iova=0xfffff000`.
+  - **`2_fifo_test.txt` (`FIFO:Y`):** **`IRQ 157 = 48`**, `IRQ 156 = 102 -> 102`, `cmd_dma_done OK ret=50 trig=1 fl=0x150 fifo_mode=1`, `br:547 act:0 pwr:0`, `ktd: 0x04=0x05 0x05=0xca`, **full `1080x2460` panel lit up evenly** (repeating vertical grid/stripe pattern).
+  - **Root cause of stripes & remaining blocker:** `to#1` (`26.631s`) is **`len=0x84` (132 B = 4 B header + 128 B DSC PPS)**, which exceeds `DSI_CTRL_MAX_CMD_FIFO_STORE_SIZE` (`64` B) and fell back to `FETCH_MEMORY` (`off=0xfffd6000`). Both `tx_cmd_buf` (`0xfffd6000`) and `reg_dma` (`0xfffff000`) read through `smmu_sde_unsec_cb` (`SID 0x800`, mask `0x402`, `dma-coherent`). After `to#1`, `to#2`/`to#3` (`fl=0x150`, `tpg=0x30006`, `st=0x10`, `ic=0x10002`) also timed out until the `29.971s`/`30.005s` reset.
+  - Zero-reflash `3_smmu_dump.txt` queued to capture `arm-smmu apps:` `boot smr[]`/`wr_s2cr[]` lines and `iommu_groups`.
 
 ## `2026-12-29` — `ci-152` / `aa9c211` (Modules) — HW VERIFIED (Kickoff Unblocked, `cmd_dma_done` Isolated)
 - Fixed swapped `timeout_us` and `sleep_before_read` arguments in **all 6** `read_poll_timeout()` calls in `msm/sde/` (`sde_hw_reg_dma_v1.c:1414`, `sde_hw_pingpong.c:258`, `sde_hw_lm.c:269`, `sde_hw_vbif.c:204`, `sde_hw_intf.c:676`, `sde_hw_intf.c:829`), which caused infinite polling (`timeout_us = 0`).
