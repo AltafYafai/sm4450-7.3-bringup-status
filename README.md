@@ -1,6 +1,6 @@
 # Xiaomi SM4450 (`sky` / `ravelin` / `parrot`) — Android 18 Linux `7.3.5` Bring-Up Status
 
-Last updated: `2026-12-30T16:31Z`
+Last updated: `2026-12-30T16:56Z`
 
 Public status tracker, verification checklist, and changelog for bringing up **Android 18** on **Linux `7.3.5`** for **Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, model `23076RN4BI`)**.
 
@@ -18,9 +18,9 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 | --- | --- |
 | Device | Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, `23076RN4BI`) |
 | Target OS / Kernel | Android 18 / Linux `7.3.5` (`7.3.5-4k-g469d8c137eeb`) |
-| Active Target | Flash permanent `sde_skip_axi_halt=1` default build (`483fc7f`, `oot_display` CI dispatched), verify zero-param display in recovery, then boot System (slot `_b`) for lockscreen + live touch |
-| Last HW-Verified Build | **`ci-157`** (`29ffd61` on kernel `469d8c137`) — **CLEAN FULL `1080x2460` TWRP DISPLAY!** Isolated to **`sde_clear_axi_halt_en=1` + `sde_skip_axi_halt=1` alone** (`1_only_skip.txt`: `shcfg=-1`, `actlr=-1`, `qmip=N`, `dc=N`, `fifo=N`, `IRQ 156: 82`, `IRQ 157: 63`, `br:547 pwr:0`, zero errors) |
-| Immediate Check | Wait for `oot_display` CI (`483fc7f`, likely `ci-158`), repack `vendor_dlkm_b` only, verify zero-param display, then boot System (slot `_b`) |
+| Active Target | Boot System (slot `_b`) for Android 18 boot animation, lockscreen, and live touch (`fts_ts`) |
+| Last HW-Verified Build | **`ci-158`** (`483fc7f` on kernel `469d8c137`) — **ZERO-PARAM PERMANENT DISPLAY FIX VERIFIED!** `PARAMS:clr=Y skip=Y`, bootloader passes `msm_drm.dsi_display0=qcom,mdss_dsi_m19_42_03_0b_fhd_dsc_vid:`, `INS:0`, `br:547 pwr:0`, `IRQ 155: 8`, `IRQ 156: 81`, `IRQ 157: 62`, zero errors/timeouts/underruns |
+| Immediate Check | Reboot to **System (slot `_b`)** and report boot animation, lockscreen, and live touch behavior |
 | Flashing Target | Slot `_b` only (`boot_b`, `vendor_boot_b`, `dtbo_b`, `vendor_dlkm_b`) |
 
 ### Immediate Status
@@ -129,8 +129,8 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 - [x] **VBIF AXI halt root cause diagnosed & cleared** (`ci-156` `c4054d5` proved `ah0=0x1 ah1=0x11 xh1=0x3fff3fff`; `ci-157` `29ffd61` cleared `ah0=0x1->0x0 ah1=0x11->0x10 xh1=0x3f7f0000`)
 - [x] **Full clean `1080x2460` DSC display verified on HW** (`ci-157`, `29ffd61`, `fifo=N clr=Y skip=Y shcfg=0 actlr=1 qmip=Y dc=Y`: `IRQ 156: 82->83`, `IRQ 157: 63->64`, `br:547 pwr:0`, zero timeouts/errors, crisp TWRP 3.7.1_12-0 splash screen)
 - [x] **Exact minimal display fix isolated** (`1_only_skip.txt`: `sde_clear_axi_halt_en=1` + `sde_skip_axi_halt=1` alone; `shcfg`/`actlr`/`qmip`/`dcache_clean`/`dsi_cmd_fifo` not required; `fts_ts` IRQ `155` alive on `/dev/input/event0`)
-- [ ] Verify permanent `483fc7f` build (`oot_display` CI dispatched, `vendor_dlkm_b` only) with zero module params (IN PROGRESS)
-- [ ] Verify normal System boot lockscreen + live touch (`fts_ts`) (PENDING)
+- [x] **Permanent `483fc7f` build verified (`ci-158`, `vendor_dlkm_b` only)** with zero module params (`PARAMS:clr=Y skip=Y`, `INS:0`, `br:547 pwr:0`, `IRQ 156: 81`, `IRQ 157: 62`, zero errors; bootloader passes `msm_drm.dsi_display0=...`)
+- [ ] Verify normal System boot lockscreen + live touch (`fts_ts`) (IN PROGRESS)
 - [ ] **`smmu_sde_unsec_cb` DMA fetch (`FETCH_MEMORY` / `reg_dma` / 128 B DSC PPS)** — **IN PROGRESS** (`dsi_ctrl` `len=0x84` PPS at `0xfffd6000` and `reg_dma` at `0xfffff000` both time out while `FIFO_STORE` works; dumping `arm-smmu apps:` / `iommu_groups` via `3_smmu_dump.txt`)
 - [ ] **Clean unscrambled recovery UI on `CS:0`** (DSC PPS loaded, DSC slice-boundary check at `x = 540`) (BLOCKED by `smmu_sde_unsec_cb` / DSC PPS timeout)
 - [ ] Check `enc35 intf1 failure waiting for disable: -110` on blank (`ci-152`, `t=190.77s`) and `fts_ts` `get_chip_id` error after panel resume notifier (PENDING)

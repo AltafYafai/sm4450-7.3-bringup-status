@@ -4,6 +4,13 @@ All notable commits, CI builds, and hardware verification milestones for Xiaomi 
 
 ---
 
+## `2026-12-30` — `ci-158` / `483fc7f` (Modules on Kernel `469d8c137`) — HW VERIFIED (**ZERO-PARAM PERMANENT DISPLAY FIX**)
+- Defaulted `sde_skip_axi_halt = true` in `sde_vbif.c` (keeping defensive `sde_clear_axi_halt_en = true` on `POST_ENABLE`) and quieted VBIF halt logs.
+- **Hardware results (`msm_drm.ko` `4268792` B, `sha256: b1355cdb1181...`, `vendor_dlkm.img` `sha256: 364e21b982c1...`, `INS:0`):**
+  - `1_verify_auto.txt`: **`PARAMS:clr=Y skip=Y`**, `status:connected`, `enabled:enabled`, `dpms:On`, **`br:547 pwr:0`**, `IRQ 155` (`fts_ts`) `= 8`, `IRQ 156 = 81`, `IRQ 157 = 62`, zero errors/warnings/timeouts/underruns, TWRP screen displayed cleanly.
+  - Confirmed bootloader `/proc/cmdline` already supplies `msm_drm.dsi_display0=qcom,mdss_dsi_m19_42_03_0b_fhd_dsc_vid:`.
+  - Ready for System boot (slot `_b`) lockscreen + live touch test.
+
 ## `2026-12-30` — `ci-157` / `29ffd61` (Modules on Kernel `469d8c137`) — HW VERIFIED (**CLEAN FULL `1080x2460` DISPLAY**)
 - Added `sde_hw_clear_axi_halt()` in `sde_hw_vbif.c` called on `SDE_POWER_EVENT_POST_ENABLE` (`sde_kms.c`), plus `sde_clear_axi_halt_en` (default `1`) and `sde_skip_axi_halt` (default `0`).
 - **Hardware results (`msm_drm.ko` `4269272` B, `sha256: ba23f80c7726...`, `vendor_dlkm.img` `sha256: 59520236e7ab...`, `INS:0`):**
