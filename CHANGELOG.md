@@ -1,8 +1,20 @@
 # Changelog & Hardware Verification Log
 
-All notable commits, CI builds, and hardware verification milestones for Xiaomi SM4450 (`sky` / `ravelin` / `parrot`) Android 18 Linux `7.3.5`.
+All notable commits, CI builds, and hardware verification milestones for Xiaomi SM4450 (`sky` / `ravelin` / `parrot`) Android 17 Linux `7.3.5`.
 
 ---
+
+## `2026-12-30` — Kernel `ac15a37b5` + Builder `a0f7b0b` (`phase61` CI dispatched)
+- **Kernel `ac15a37b5` (`gpucc-sm4450.c`):** removed `.power_on = gdsc_gx_do_nothing_enable` from `gpu_cc_gx_gdsc` so `gdsc_register()` uses `gdsc_enable()`. SM4450 (`Adreno 613` / `gen6_3_26_0`) uses `gmu_wrapper` with no GMU firmware, so leaving `gdsc_gx_do_nothing_enable` kept the GX rail off (`gpu_cc_gx_gfx3d_clk status stuck at 'off'`, `-16`).
+- **Builder `a0f7b0b` (`config/sm4450-7.3-bringup.dtsi`):** pinned `&ramoops_mem` to `0x97700000` (`2 MB`, `no-map`) and added `ecc-size = <16>` on `qcom_ramoops`.
+
+## `2026-12-30` — `ci-159` / `3f9861b` (Modules on Kernel `469d8c137`) — HW VERIFIED (**ANDROID 17 SYSTEM BOOTED**)
+- Fixed Linux `7.3.5` `v4l2-ioctl.c` `fh = NULL` crash in `rotator/sde_rotator_dev.c`: added `sde_rotator_ctx_from_file()` via `file_to_v4l2_fh(file)` across all `18` `sde_rotator_ioctl_ops` callbacks (previously panicked at `38.587s` in `sde_rotator_enum_fmt_vid_out+0x18/0x118 [msm_drm]`).
+- **Hardware results (`oot_display_errors.txt` = `0 B`, `msm_drm.ko` `sha256: e6d784e7f2bd...`, `vendor_dlkm.img` `sha256: b89df1e4ec29...`):**
+  - Android 17 System (`CQ2A.260820.002-CP2A.260605.016`) booted cleanly with `uid=2000(shell)`, `SELinux: Enforcing`, `adbd`, `zygote64`, `system_server`, `composer-service`, `/dev/dri/{card0,renderD128}`, and `panel0-backlight`.
+  - `SurfaceFlinger` aborted in `SkiaGLRenderEngine::chooseEglConfig` with `open(/dev/kgsl-3d0) failed: errno 110`.
+  - `console-ramoops-0` captured the exact root cause: `gpu_cc_gx_gfx3d_clk status stuck at 'off'` (`-16`) -> `CP initialization failed to idle` (`rbbm_status=00000000/00000000`).
+  - Secondary expected HAL crashes seen while subsystems remain pending: `sensors@2.1` (waiting for SLPI/SSC QMI), `camera.provider` (`CamX::HwEnvironment::Initialize`), `audiohal` (waiting for sound card).
 
 ## `2026-12-30` — `ci-158` / `483fc7f` (Modules on Kernel `469d8c137`) — HW VERIFIED (**ZERO-PARAM PERMANENT DISPLAY FIX**)
 - Defaulted `sde_skip_axi_halt = true` in `sde_vbif.c` (keeping defensive `sde_clear_axi_halt_en = true` on `POST_ENABLE`) and quieted VBIF halt logs.
@@ -123,4 +135,4 @@ All notable commits, CI builds, and hardware verification milestones for Xiaomi 
   - `1e60bcd32` (Kernel), `020f6fc` / `35a1cf9` (Builder): Matched `qcom-ice` to SM4450 `6.6` HWKM v2; ordered `qcom_hwspinlock`, `msm_qmp`, and `tmecom-intf`.
   - `4a9891d67` / `5edd0d87b` / `17a678eef` (Kernel): `qseecom` TZ listener registration and `INCOMPLETE` callbacks.
   - `ebcae19e9` (Kernel): Enabled `CONFIG_HWSPINLOCK_QCOM`.
-  - Full Android 18 boot, UFS, `/data` (`f2fs` + `inlinecrypt`), `/vendor_dlkm`, `/metadata`, `apex.all.ready=true`, `bpfloader`, `netd1shot`, `odsign`, `SELinux: Enforcing`.
+  - Full Android 17 boot, UFS, `/data` (`f2fs` + `inlinecrypt`), `/vendor_dlkm`, `/metadata`, `apex.all.ready=true`, `bpfloader`, `netd1shot`, `odsign`, `SELinux: Enforcing`.

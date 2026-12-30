@@ -1,8 +1,8 @@
-# Xiaomi SM4450 (`sky` / `ravelin` / `parrot`) — Android 18 Linux `7.3.5` Bring-Up Status
+# Xiaomi SM4450 (`sky` / `ravelin` / `parrot`) — Android 17 Linux `7.3.5` Bring-Up Status
 
-Last updated: `2026-12-30T16:56Z`
+Last updated: `2026-12-30T18:39Z`
 
-Public status tracker, verification checklist, and changelog for bringing up **Android 18** on **Linux `7.3.5`** for **Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, model `23076RN4BI`)**.
+Public status tracker, verification checklist, and changelog for bringing up **Android 17** on **Linux `7.3.5`** for **Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, model `23076RN4BI`)**.
 
 > **Status Legend** (text-only for accessibility):
 > - `[x]` **VERIFIED** — proven on real hardware
@@ -17,15 +17,20 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 | Field | Value |
 | --- | --- |
 | Device | Xiaomi `sky` / `ravelin` / `parrot` (`SM4450`, `23076RN4BI`) |
-| Target OS / Kernel | Android 18 / Linux `7.3.5` (`7.3.5-4k-g469d8c137eeb`) |
-| Active Target | Boot System (slot `_b`) for Android 18 boot animation, lockscreen, and live touch (`fts_ts`) |
-| Last HW-Verified Build | **`ci-158`** (`483fc7f` on kernel `469d8c137`) — **ZERO-PARAM PERMANENT DISPLAY FIX VERIFIED!** `PARAMS:clr=Y skip=Y`, bootloader passes `msm_drm.dsi_display0=qcom,mdss_dsi_m19_42_03_0b_fhd_dsc_vid:`, `INS:0`, `br:547 pwr:0`, `IRQ 155: 8`, `IRQ 156: 81`, `IRQ 157: 62`, zero errors/timeouts/underruns |
-| Immediate Check | Reboot to **System (slot `_b`)** and report boot animation, lockscreen, and live touch behavior |
+| Target OS / Kernel | Android 17 (`CQ2A.260820.002-CP2A.260605.016`) / Linux `7.3.5` (`7.3.5-4k-g469d8c137eeb`) |
+| Active Target | Enable Adreno 613 GX GDSC so `open(/dev/kgsl-3d0)` succeeds and `SurfaceFlinger` draws boot animation / lockscreen |
+| Last HW-Verified Build | **`ci-159`** (`modules_7.3` `3f9861b` on kernel `469d8c137`) — **ANDROID 17 SYSTEM BOOTED!** `uid=2000(shell)`, SELinux `Enforcing`, `adbd`, `zygote64`, `system_server`, `composer-service`, `/dev/dri/card0`, `/dev/dri/renderD128`, and `panel0-backlight` all up |
+| Immediate Check | `phase61` CI dispatched with kernel **`ac15a37b5`** (`gpucc-sm4450`: use `gdsc_enable()` for `gpu_gx_gdsc`) and builder **`a0f7b0b`** (pin `ramoops_mem@97700000` + `ecc-size = <16>`) |
 | Flashing Target | Slot `_b` only (`boot_b`, `vendor_boot_b`, `dtbo_b`, `vendor_dlkm_b`) |
 
 ### Immediate Status
 
-- **Stage reached (`ci-157`, `29ffd61` on kernel `469d8c137`) — CLEAN FULL DISPLAY ON LINUX `7.3.5`:**
+- **Stage reached (`ci-159`, `modules_7.3` `3f9861b` on kernel `469d8c137`) — ANDROID 17 SYSTEM BOOTED, GPU `gx_gdsc` ROOT CAUSE FOUND:**
+  - Fixed Linux `7.3.5` `v4l2-ioctl.c` `fh = NULL` crash in `sde_rotator_dev.c` (`file_to_v4l2_fh()` in all `18` `sde_rotator_ioctl_ops` callbacks); previously panicked at `38.587s` in `sde_rotator_enum_fmt_vid_out+0x18/0x118 [msm_drm]`.
+  - **Android 17 System (`CQ2A.260820.002-CP2A.260605.016`) now boots live with `adbd`, `SELinux: Enforcing`, `zygote64`, `system_server`, `composer-service`, `/dev/dri/{card0,renderD128}`, and `panel0-backlight`.**
+  - **Exact remaining blocker to boot animation / lockscreen:** `SurfaceFlinger` aborts in `SkiaGLRenderEngine::chooseEglConfig` because `open(/dev/kgsl-3d0)` returns `-ETIMEDOUT` (`110`). `console-ramoops-0` proved `gpu_cc_gx_gfx3d_clk status stuck at 'off'` (`-16`) -> `CP initialization failed to idle` (`rbbm_status=00000000`).
+  - **Root cause:** `gpucc-sm4450.c` assigned `.power_on = gdsc_gx_do_nothing_enable` to `gpu_cc_gx_gdsc`, even though SM4450 (`Adreno 613` / `gen6_3_26_0`) uses `gmu_wrapper` with no GMU firmware. Kernel commit **`ac15a37b5`** leaves `.power_on` unset to use `gdsc_enable()`, and builder commit **`a0f7b0b`** pins `ramoops_mem@97700000` with `ecc-size = <16>`.
+- **Stage reached (`ci-158`, `483fc7f` on kernel `469d8c137`) — CLEAN FULL DISPLAY ON LINUX `7.3.5`:**
   - **`ci-155` (`469d8c137`):** enabled `mnoc_hf_0_tbu` (`0x151ed000`) and `mnoc_hf_1_tbu` (`0x151f1000`) clocks and GDSCs (`hlos1_vote_mmnoc_mmu_tbu_hf{0,1}_gdsc`, `raw=0x80000001 pwr_on=1`, `vdd_rc=0 clk_rc=0`).
   - **`ci-156` (`c4054d5`):** read-only timeout dumps proved `VBIF_AXI_HALT_CTRL0` (`0xaeb0208`) was stuck at `0x1` (`ah1=0x11`, `xh1=0x3fff3fff`), blocking every MDSS AXI DMA read across `PRE_DISABLE -> POST_ENABLE` because `disp_cc_mdss_core_gdsc` retains state (`RETAIN_FF_ENABLE`) and `sde_hw_vbif.c` lacked `clear_axi_halt`.
   - **`ci-157` (`29ffd61`):** added `sde_hw_clear_axi_halt()` on `POST_ENABLE` (`ah0=0x1->0x0 ah1=0x11->0x10`, `xh1` dropped to `0x3f7f0000` with only XIN `7` = `reg_dma` waiting on memory) plus `sde_skip_axi_halt`.
@@ -49,7 +54,8 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 
 ### 1. Core Boot, Storage, Crypto & Security
 
-- [x] Linux `7.3.5` kernel boots into Android 18 userspace (working since `ci-108`+)
+- [x] Linux `7.3.5` kernel boots into Android 17 userspace (`CQ2A.260820.002-CP2A.260605.016`, `ci-159`)
+- [x] Persistent `ramoops@97700000` (`console-ramoops-0` survives warm resets and Power+VolUp; pinned in builder `a0f7b0b` with `ecc-size = <16>`)
 - [x] UFS storage functional (SMMU props stripped temporarily during early bring-up)
 - [x] `/data` mounted (`f2fs` + `inlinecrypt`)
 - [x] `qcom-ice` HWKM v2 support aligned with `6.6` (SCM v2, `slot+10`, TME TPKEY, `1e60bcd32`)
@@ -65,7 +71,7 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 
 - [x] USB `dwc3@a600000` working (`bf68b4d` deleted `dma-coherent` while `iommus` is stripped; `4f5e514` added `#phy-cells = <0>` on `usb2_phy0`)
 - [x] Recovery shell / ADB access working for hardware testing
-- [ ] Normal-boot (System) `adbd` verified working (PENDING post-lockscreen)
+- [x] Normal-boot (System) `adbd` verified working (`ci-159`, `uid=2000(shell)`, `SELinux: Enforcing`)
 - [ ] Restore `dwc3` / `ufshc` SMMU properties once safe (PENDING)
 
 ### 3. Clocks, Buses, GPIO, Regulators & SMMU
@@ -91,7 +97,8 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 - [x] `msm_kgsl.ko` compiles cleanly for Linux `7.3.5` (`oot_kgsl_errors.txt` = 0 bytes)
 - [x] `nvmem_qfprom.ko` autoloaded in `vendor_boot`
 - [x] `msm_kgsl.ko` loads and binds cleanly on hardware (`ci-131`, kernel `96d4cfa6c`)
-- [ ] GPU rendering verified with live display / SurfaceFlinger / lockscreen (PENDING display working)
+- [ ] `gpu_cc_gx_gdsc` CPU power-on (`ac15a37b5`, **IN PROGRESS** — fixes `gpu_cc_gx_gfx3d_clk status stuck at 'off'` `-16` / `open(/dev/kgsl-3d0)` `-ETIMEDOUT`)
+- [ ] GPU rendering verified with live display / SurfaceFlinger / lockscreen (PENDING `phase61` test)
 - [ ] Remove temporary `kgsl_diag_stage` instrumentation (PENDING post-lockscreen)
 
 ### 6. Display (`msm_drm.ko` — `m19_42_03_0b_fhd_dsc_vid`)
@@ -130,11 +137,12 @@ Public status tracker, verification checklist, and changelog for bringing up **A
 - [x] **Full clean `1080x2460` DSC display verified on HW** (`ci-157`, `29ffd61`, `fifo=N clr=Y skip=Y shcfg=0 actlr=1 qmip=Y dc=Y`: `IRQ 156: 82->83`, `IRQ 157: 63->64`, `br:547 pwr:0`, zero timeouts/errors, crisp TWRP 3.7.1_12-0 splash screen)
 - [x] **Exact minimal display fix isolated** (`1_only_skip.txt`: `sde_clear_axi_halt_en=1` + `sde_skip_axi_halt=1` alone; `shcfg`/`actlr`/`qmip`/`dcache_clean`/`dsi_cmd_fifo` not required; `fts_ts` IRQ `155` alive on `/dev/input/event0`)
 - [x] **Permanent `483fc7f` build verified (`ci-158`, `vendor_dlkm_b` only)** with zero module params (`PARAMS:clr=Y skip=Y`, `INS:0`, `br:547 pwr:0`, `IRQ 156: 81`, `IRQ 157: 62`, zero errors; bootloader passes `msm_drm.dsi_display0=...`)
-- [ ] Verify normal System boot lockscreen + live touch (`fts_ts`) (IN PROGRESS)
+- [x] **Linux `7.3.5` `sde_rotator` `v4l2_fh` NULL deref fixed (`ci-159`, `3f9861b`)** — Android 17 System boots past `38.58s` panic (`adbd`, `zygote64`, `system_server`, `composer-service` live)
+- [ ] Verify normal System boot lockscreen + live touch (`fts_ts`) (BLOCKED on `gpu_cc_gx_gdsc` fix `ac15a37b5`)
 - [ ] **`smmu_sde_unsec_cb` DMA fetch (`FETCH_MEMORY` / `reg_dma` / 128 B DSC PPS)** — **IN PROGRESS** (`dsi_ctrl` `len=0x84` PPS at `0xfffd6000` and `reg_dma` at `0xfffff000` both time out while `FIFO_STORE` works; dumping `arm-smmu apps:` / `iommu_groups` via `3_smmu_dump.txt`)
 - [ ] **Clean unscrambled recovery UI on `CS:0`** (DSC PPS loaded, DSC slice-boundary check at `x = 540`) (BLOCKED by `smmu_sde_unsec_cb` / DSC PPS timeout)
 - [ ] Check `enc35 intf1 failure waiting for disable: -110` on blank (`ci-152`, `t=190.77s`) and `fts_ts` `get_chip_id` error after panel resume notifier (PENDING)
-- [ ] Boot System (slot `_b`) and reach Android 18 lockscreen with working display & touch (PENDING visual check)
+- [ ] Boot System (slot `_b`) and reach Android 17 lockscreen with working display & touch (BLOCKED on `gpu_cc_gx_gdsc` fix `ac15a37b5`)
 - [ ] Verify dynamic refresh rates (`90 / 60 / 49 / 30 Hz`) and backlight brightness control (PENDING)
 - [ ] Remove temporary `drm_commit_stage` / `drm_diag_stage` / `dsi_bind_diag` debug code (PENDING post-lockscreen)
 
@@ -143,7 +151,7 @@ See [DISPLAY_BISECT.md](DISPLAY_BISECT.md) for the complete stage table, DT fact
 ### 7. Post-Lockscreen Basics & Hardware Subsystems
 
 - [ ] Clean up temporary bring-up debug knobs (`drm_commit_stage`, `drm_diag_stage`, `kgsl_diag_stage`)
-- [ ] Normal-boot `adbd`
+- [x] Normal-boot `adbd` (`ci-159`)
 - [ ] Display brightness / backlight ramp (`ktd3136`)
 - [ ] Battery reporting, charging & thermal zones
 - [ ] Haptics / vibrator
@@ -164,9 +172,9 @@ See [DISPLAY_BISECT.md](DISPLAY_BISECT.md) for the complete stage table, DT fact
 | Component | Repo | Visibility | Branch | Current HEAD |
 | --- | --- | --- | --- | --- |
 | Status Tracker | `AltafYafai/sm4450-7.3-bringup-status` | Public | `main` | this repo |
-| CI Builder | `AltafYafai/Action-SM4450-Kernel-Builder-7.3` | Public | `main` | `033ad5a` |
-| Kernel Tree | `AltafYafai/android_kernel_xiaomi_sm4450_7.3` | Private | `bringup/android18-7.3` | `96d4cfa6c` |
-| OOT Modules | `AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3` | Private | `bringup/android18-7.3` | `bb292ac` (`ci-153`) |
+| CI Builder | `AltafYafai/Action-SM4450-Kernel-Builder-7.3` | Public | `main` | `a0f7b0b` |
+| Kernel Tree | `AltafYafai/android_kernel_xiaomi_sm4450_7.3` | Private | `bringup/android18-7.3` | `ac15a37b5` |
+| OOT Modules | `AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3` | Private | `bringup/android18-7.3` | `3f9861b` (`ci-159`) |
 | Devicetrees | `AltafYafai/android_kernel_xiaomi_sm4450-devicetrees_7.3` | Private | `bringup/android18-7.3` | `d6f2273` (`a12f052` + `d6f2273`, `ci-151`) |
 
 ---
